@@ -1,0 +1,28 @@
+# Core vision
+opencv-python>=4.9.0
+numpy>=1.26.0
+torch>=2.2.0
+torchvision>=0.17.0
+
+# Object detection / segmentation
+ultralytics>=8.2.0          # YOLOv8
+
+# Feature matching
+lightglue @ git+https://github.com/cvg/LightGlue.git
+
+# Depth estimation
+# ZoeDepth (preferred — metric depth output):
+#   pip install git+https://github.com/isl-org/ZoeDepth.git
+# MiDaS fallback is loaded via torch.hub, no separate install needed.
+
+# Street View API
+requests>=2.31.0
+
+# Inpainting (Phase 4)
+# LaMa is loaded as a submodule; see README for setup instructions.
+
+# Utilities
+matplotlib>=3.8.0
+Pillow>=10.0.0
+tqdm>=4.66.0
+python-dotenv>=1.0.0        # for loading GOOGLE_MAPS_API_KEY from .env
