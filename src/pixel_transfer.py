@@ -50,6 +50,7 @@ logger = logging.getLogger(__name__)
 # Output dataclass
 # ---------------------------------------------------------------------------
 
+
 @dataclass
 class TransferResult:
     """
@@ -72,6 +73,7 @@ class TransferResult:
     coverage : float
         Fraction of hole pixels filled by this single call in [0, 1].
     """
+
     output: np.ndarray
     filled_mask: np.ndarray
     residual_mask: np.ndarray
@@ -81,6 +83,7 @@ class TransferResult:
 # ---------------------------------------------------------------------------
 # Internal helpers
 # ---------------------------------------------------------------------------
+
 
 def _estimate_expected_background_depth(
     target_depth: np.ndarray,
@@ -113,9 +116,7 @@ def _estimate_expected_background_depth(
         (hole covers the entire image, which would be a degenerate case).
     """
     # Build dilation kernel (circular for uniform expansion)
-    kernel = cv2.getStructuringElement(
-        cv2.MORPH_ELLIPSE, (2 * ring_px + 1, 2 * ring_px + 1)
-    )
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * ring_px + 1, 2 * ring_px + 1))
     dilated = cv2.dilate(hole_mask, kernel, iterations=1)
 
     # Ring = dilated_hole_mask AND NOT hole_mask
@@ -168,9 +169,10 @@ def _bilinear_sample(
 
     sampled = cv2.remap(
         image,
-        map_x, map_y,
+        map_x,
+        map_y,
         interpolation=cv2.INTER_LINEAR,
-        borderMode=cv2.BORDER_REPLICATE,   # fallback for any residual sub-pixel overshoot
+        borderMode=cv2.BORDER_REPLICATE,  # fallback for any residual sub-pixel overshoot
     )
     # sampled has shape (1, M, 3); squeeze to (M, 3)
     return sampled.reshape(-1, 3)
@@ -179,6 +181,7 @@ def _bilinear_sample(
 # ---------------------------------------------------------------------------
 # Core function: single-reference transfer
 # ---------------------------------------------------------------------------
+
 
 def transfer_pixels(
     target_image: np.ndarray,
@@ -238,13 +241,9 @@ def transfer_pixels(
     """
     # --- Input validation ---
     if target_image.ndim != 3 or target_image.shape[2] != 3:
-        raise ValueError(
-            f"target_image must be (H, W, 3), got {target_image.shape}."
-        )
+        raise ValueError(f"target_image must be (H, W, 3), got {target_image.shape}.")
     if ref_image.ndim != 3 or ref_image.shape[2] != 3:
-        raise ValueError(
-            f"ref_image must be (H, W, 3), got {ref_image.shape}."
-        )
+        raise ValueError(f"ref_image must be (H, W, 3), got {ref_image.shape}.")
     if target_image.dtype != np.uint8 or ref_image.dtype != np.uint8:
         raise ValueError("target_image and ref_image must be uint8.")
     if target_image.shape != ref_image.shape:
@@ -259,9 +258,7 @@ def transfer_pixels(
             f"spatial dims {target_image.shape[:2]}."
         )
     if R.shape != (3, 3) or K.shape != (3, 3):
-        raise ValueError(
-            f"R and K must be (3, 3); got {R.shape} and {K.shape}."
-        )
+        raise ValueError(f"R and K must be (3, 3); got {R.shape} and {K.shape}.")
 
     H, W = target_image.shape[:2]
     hole_bool = hole_mask > 0
@@ -279,20 +276,18 @@ def transfer_pixels(
 
     # --- Extract hole pixel coordinates ---
     # np.where returns (rows, cols) = (v, u). We want (u, v) pairs.
-    v_coords, u_coords = np.where(hole_bool)              # both (M,)
+    v_coords, u_coords = np.where(hole_bool)  # both (M,)
     M = len(u_coords)
 
     # Homogeneous pixel coordinates, shape (3, M)
     pts_h = np.stack(
-        [u_coords.astype(np.float64),
-         v_coords.astype(np.float64),
-         np.ones(M, dtype=np.float64)],
+        [u_coords.astype(np.float64), v_coords.astype(np.float64), np.ones(M, dtype=np.float64)],
         axis=0,
     )
 
     # --- Step 1: back-project target pixels to unit rays in target camera frame ---
     K_inv = np.linalg.inv(K)
-    rays_t = K_inv @ pts_h                                # (3, M)
+    rays_t = K_inv @ pts_h  # (3, M)
     # Normalize each ray to unit length
     norms = np.linalg.norm(rays_t, axis=0, keepdims=True)  # (1, M)
     # Guard against degenerate zero rays (shouldn't happen but defensive)
@@ -301,25 +296,25 @@ def transfer_pixels(
 
     # --- Step 2: rotate rays into ref camera frame using R.T ---
     # R from matching.py: d_target = R · d_ref  ->  d_ref = R^T · d_target
-    rays_r = R.T @ rays_t                                 # (3, M)
+    rays_r = R.T @ rays_t  # (3, M)
 
     # --- Step 3: project ref rays to ref image plane ---
     # For pinhole projection we need z > 0 (ray pointing forward).
-    z_r = rays_r[2, :]                                    # (M,)
-    forward_mask = z_r > 1e-6                             # (M,) bool
+    z_r = rays_r[2, :]  # (M,)
+    forward_mask = z_r > 1e-6  # (M,) bool
 
     # Preallocate ref pixel coords; invalid slots will be filled but filtered out
     uv_r = np.full((M, 2), -1.0, dtype=np.float64)
 
     if np.any(forward_mask):
         # Only project rays that point forward (avoid division by zero)
-        rays_r_fwd = rays_r[:, forward_mask]              # (3, K)
-        z_fwd = rays_r_fwd[2, :]                          # (K,)
+        rays_r_fwd = rays_r[:, forward_mask]  # (3, K)
+        z_fwd = rays_r_fwd[2, :]  # (K,)
         # Perspective divide then apply K
-        rays_r_norm = rays_r_fwd / z_fwd                  # (3, K), z becomes 1
-        uv_h = K @ rays_r_norm                            # (3, K)
-        uv_r[forward_mask, 0] = uv_h[0, :]                # u
-        uv_r[forward_mask, 1] = uv_h[1, :]                # v
+        rays_r_norm = rays_r_fwd / z_fwd  # (3, K), z becomes 1
+        uv_h = K @ rays_r_norm  # (3, K)
+        uv_r[forward_mask, 0] = uv_h[0, :]  # u
+        uv_r[forward_mask, 1] = uv_h[1, :]  # v
 
     # --- Step 4a: bounds check with margin, then clip ---
     # Accept pixels that fall within [-margin, W + margin] x [-margin, H + margin].
@@ -342,18 +337,14 @@ def transfer_pixels(
     if occlusion_enabled:
         if ref_depth.shape != (H, W):
             raise ValueError(
-                f"ref_depth shape {ref_depth.shape} must match image "
-                f"spatial dims ({H}, {W})."
+                f"ref_depth shape {ref_depth.shape} must match image spatial dims ({H}, {W})."
             )
         if target_depth.shape != (H, W):
             raise ValueError(
-                f"target_depth shape {target_depth.shape} must match image "
-                f"spatial dims ({H}, {W})."
+                f"target_depth shape {target_depth.shape} must match image spatial dims ({H}, {W})."
             )
 
-        expected_bg = _estimate_expected_background_depth(
-            target_depth, hole_mask, ring_px=ring_px
-        )
+        expected_bg = _estimate_expected_background_depth(target_depth, hole_mask, ring_px=ring_px)
 
         if np.isnan(expected_bg) or expected_bg <= 0:
             logger.warning(
@@ -367,7 +358,7 @@ def transfer_pixels(
             # boundaries are not smooth (they represent surface discontinuities).
             u_int = np.clip(np.round(uv_r[:, 0]).astype(int), 0, W - 1)
             v_int = np.clip(np.round(uv_r[:, 1]).astype(int), 0, H - 1)
-            sampled_ref_depth = ref_depth[v_int, u_int]    # (M,)
+            sampled_ref_depth = ref_depth[v_int, u_int]  # (M,)
 
             min_acceptable = expected_bg * (1.0 - occlusion_tolerance)
             # A ref pixel is "not occluded" if its depth is at least the
@@ -378,14 +369,16 @@ def transfer_pixels(
             logger.debug(
                 "[transfer_pixels] Occlusion check: expected_bg=%.2f, "
                 "min_acceptable=%.2f, rejected %d / %d pixels.",
-                expected_bg, min_acceptable,
-                int(M - not_occluded.sum()), M,
+                expected_bg,
+                min_acceptable,
+                int(M - not_occluded.sum()),
+                M,
             )
     else:
         not_occluded = np.ones(M, dtype=bool)
 
     # --- Combine all validity checks ---
-    valid = in_margin & not_occluded                      # (M,) bool
+    valid = in_margin & not_occluded  # (M,) bool
     num_valid = int(valid.sum())
 
     # --- Step 5: bilinear sample ref_image at valid positions ---
@@ -393,7 +386,7 @@ def transfer_pixels(
     filled_mask = np.zeros((H, W), dtype=np.uint8)
 
     if num_valid > 0:
-        uv_valid = uv_r[valid].astype(np.float32)         # (K, 2)
+        uv_valid = uv_r[valid].astype(np.float32)  # (K, 2)
         sampled_colors = _bilinear_sample(ref_image, uv_valid)  # (K, 3) uint8
 
         # Write sampled colors back to the output at original hole positions
@@ -413,7 +406,9 @@ def transfer_pixels(
 
     logger.info(
         "[transfer_pixels] Filled %d / %d hole pixels (coverage %.1f%%).",
-        num_valid, num_hole_pixels, coverage * 100,
+        num_valid,
+        num_hole_pixels,
+        coverage * 100,
     )
 
     return TransferResult(
@@ -427,6 +422,7 @@ def transfer_pixels(
 # ---------------------------------------------------------------------------
 # Multi-reference merging — first-win strategy (default)
 # ---------------------------------------------------------------------------
+
 
 def merge_transfer_results_first_win(
     target_image: np.ndarray,
@@ -457,9 +453,7 @@ def merge_transfer_results_first_win(
         across all references.
     """
     if target_image.ndim != 3 or target_image.shape[2] != 3:
-        raise ValueError(
-            f"target_image must be (H, W, 3), got {target_image.shape}."
-        )
+        raise ValueError(f"target_image must be (H, W, 3), got {target_image.shape}.")
     if hole_mask.shape != target_image.shape[:2]:
         raise ValueError(
             f"hole_mask shape {hole_mask.shape} must match image "
@@ -484,7 +478,8 @@ def merge_transfer_results_first_win(
             merged_filled[take] = 255
             logger.debug(
                 "[merge_first_win] Ref %d contributed %d pixels.",
-                i, int(take.sum()),
+                i,
+                int(take.sum()),
             )
 
     residual_mask = np.where(
@@ -492,16 +487,14 @@ def merge_transfer_results_first_win(
         np.uint8(255),
         np.uint8(0),
     )
-    coverage = (
-        float(merged_filled.sum() // 255) / num_hole_pixels
-        if num_hole_pixels > 0 else 0.0
-    )
+    coverage = float(merged_filled.sum() // 255) / num_hole_pixels if num_hole_pixels > 0 else 0.0
 
     logger.info(
-        "[merge_first_win] Merged %d references. Final coverage: %.1f%% "
-        "(%d / %d hole pixels).",
-        len(results), coverage * 100,
-        int(merged_filled.sum() // 255), num_hole_pixels,
+        "[merge_first_win] Merged %d references. Final coverage: %.1f%% (%d / %d hole pixels).",
+        len(results),
+        coverage * 100,
+        int(merged_filled.sum() // 255),
+        num_hole_pixels,
     )
 
     return TransferResult(
@@ -556,9 +549,7 @@ def merge_transfer_results_weighted(
     TransferResult
     """
     if len(results) != len(weights):
-        raise ValueError(
-            f"len(results) = {len(results)} != len(weights) = {len(weights)}."
-        )
+        raise ValueError(f"len(results) = {len(results)} != len(weights) = {len(weights)}.")
     if len(results) == 0:
         raise ValueError("Cannot merge an empty list of results.")
     if any(w <= 0 for w in weights):
@@ -570,8 +561,8 @@ def merge_transfer_results_weighted(
 
     # Accumulate weighted color sum and total weight per pixel.
     # Use float64 to avoid overflow when summing many refs × uint8 values.
-    color_accum  = np.zeros((H, W, 3), dtype=np.float64)
-    weight_accum = np.zeros((H, W),    dtype=np.float64)
+    color_accum = np.zeros((H, W, 3), dtype=np.float64)
+    weight_accum = np.zeros((H, W), dtype=np.float64)
 
     for res, w in zip(results, weights):
         # Only accumulate where this reference actually contributed a pixel
@@ -601,16 +592,14 @@ def merge_transfer_results_weighted(
         np.uint8(255),
         np.uint8(0),
     )
-    coverage = (
-        float(filled_mask.sum() // 255) / num_hole_pixels
-        if num_hole_pixels > 0 else 0.0
-    )
+    coverage = float(filled_mask.sum() // 255) / num_hole_pixels if num_hole_pixels > 0 else 0.0
 
     logger.info(
-        "[merge_weighted] Merged %d references. Final coverage: %.1f%% "
-        "(%d / %d hole pixels).",
-        len(results), coverage * 100,
-        int(filled_mask.sum() // 255), num_hole_pixels,
+        "[merge_weighted] Merged %d references. Final coverage: %.1f%% (%d / %d hole pixels).",
+        len(results),
+        coverage * 100,
+        int(filled_mask.sum() // 255),
+        num_hole_pixels,
     )
 
     return TransferResult(

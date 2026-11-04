@@ -44,19 +44,21 @@ logger = logging.getLogger(__name__)
 # Output dataclass
 # ---------------------------------------------------------------------------
 
+
 @dataclass
 class MatchResult:
-    R: np.ndarray              # (3, 3) float64 — rotation matrix: ref → target
-    kpts_ref: np.ndarray       # (N, 2) float32 — matched keypoints in ref image
-    kpts_target: np.ndarray    # (N, 2) float32 — matched keypoints in target image
-    inlier_mask: np.ndarray    # (N,)  bool     — RANSAC inliers
-    num_matches: int           # number of inlier matches
+    R: np.ndarray  # (3, 3) float64 — rotation matrix: ref → target
+    kpts_ref: np.ndarray  # (N, 2) float32 — matched keypoints in ref image
+    kpts_target: np.ndarray  # (N, 2) float32 — matched keypoints in target image
+    inlier_mask: np.ndarray  # (N,)  bool     — RANSAC inliers
+    num_matches: int  # number of inlier matches
     reprojection_error: float  # mean reprojection error in pixels
 
 
 # ---------------------------------------------------------------------------
 # Singleton FeatureMatcher
 # ---------------------------------------------------------------------------
+
 
 class FeatureMatcher:
     """
@@ -87,7 +89,7 @@ class FeatureMatcher:
     def _init(self, max_keypoints: int, device: str) -> None:
         try:
             from lightglue import LightGlue, SuperPoint  # type: ignore
-            from lightglue.utils import rbd               # type: ignore
+            from lightglue.utils import rbd  # type: ignore
         except ImportError as exc:
             raise ImportError(
                 "LightGlue is required for matching.\n"
@@ -102,17 +104,9 @@ class FeatureMatcher:
 
         logger.info("[FeatureMatcher] Initialising on device: %s", self.device)
 
-        self.extractor = (
-            SuperPoint(max_num_keypoints=max_keypoints)
-            .eval()
-            .to(self.device)
-        )
-        self.matcher = (
-            LightGlue(features="superpoint")
-            .eval()
-            .to(self.device)
-        )
-        self._rbd = rbd   # remove_batch_dim utility
+        self.extractor = SuperPoint(max_num_keypoints=max_keypoints).eval().to(self.device)
+        self.matcher = LightGlue(features="superpoint").eval().to(self.device)
+        self._rbd = rbd  # remove_batch_dim utility
         logger.info("[FeatureMatcher] SuperPoint + LightGlue ready.")
 
     def extract(self, image_bgr: np.ndarray) -> dict:
@@ -131,10 +125,11 @@ class FeatureMatcher:
             batched on self.device.
         """
         # SuperPoint expects a grayscale or RGB float32 tensor [0, 1], shape (1, C, H, W)
-        gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY)           # (H, W)
+        gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY)  # (H, W)
         tensor = (
             torch.from_numpy(gray.astype(np.float32) / 255.0)
-            .unsqueeze(0).unsqueeze(0)                                # (1, 1, H, W)
+            .unsqueeze(0)
+            .unsqueeze(0)  # (1, 1, H, W)
             .to(self.device)
         )
         with torch.no_grad():
@@ -164,6 +159,7 @@ class FeatureMatcher:
 # Internal helpers
 # ---------------------------------------------------------------------------
 
+
 def _extract_matched_keypoints(
     feats_ref: dict,
     feats_target: dict,
@@ -179,17 +175,17 @@ def _extract_matched_keypoints(
     kpts_target : (M, 2) float32
     """
     # Remove batch dimension from all tensors
-    feats0   = rbd(feats_ref)
-    feats1   = rbd(feats_target)
-    matches  = rbd(matches_dict)
+    feats0 = rbd(feats_ref)
+    feats1 = rbd(feats_target)
+    matches = rbd(matches_dict)
 
     # LightGlue stores valid matches in 'matches': (M, 2) index pairs
-    match_indices = matches["matches"]                           # (M, 2) int64
+    match_indices = matches["matches"]  # (M, 2) int64
 
-    kpts0_all = feats0["keypoints"].cpu().numpy()               # (N0, 2) float
-    kpts1_all = feats1["keypoints"].cpu().numpy()               # (N1, 2) float
+    kpts0_all = feats0["keypoints"].cpu().numpy()  # (N0, 2) float
+    kpts1_all = feats1["keypoints"].cpu().numpy()  # (N1, 2) float
 
-    kpts_ref    = kpts0_all[match_indices[:, 0]].astype(np.float32)
+    kpts_ref = kpts0_all[match_indices[:, 0]].astype(np.float32)
     kpts_target = kpts1_all[match_indices[:, 1]].astype(np.float32)
 
     return kpts_ref, kpts_target
@@ -227,25 +223,25 @@ def _compute_reprojection_error(
         return float("inf")
 
     K_inv = np.linalg.inv(K)
-    H_fwd = K @ R @ K_inv        # homography for pure rotation: ref → target
-    H_bwd = K @ R.T @ K_inv      # reverse: target → ref
+    H_fwd = K @ R @ K_inv  # homography for pure rotation: ref → target
+    H_bwd = K @ R.T @ K_inv  # reverse: target → ref
 
-    pts_ref    = kpts_ref[inlier_mask]       # (M, 2)
-    pts_target = kpts_target[inlier_mask]    # (M, 2)
+    pts_ref = kpts_ref[inlier_mask]  # (M, 2)
+    pts_target = kpts_target[inlier_mask]  # (M, 2)
 
     def reproject(H: np.ndarray, pts: np.ndarray) -> np.ndarray:
         """Apply 3×3 homography to (M, 2) points → (M, 2) reprojected."""
         N = pts.shape[0]
         pts_h = np.hstack([pts, np.ones((N, 1), dtype=np.float64)])  # (M, 3)
-        proj  = (H @ pts_h.T).T                                       # (M, 3)
-        proj  = proj[:, :2] / proj[:, 2:3]                           # dehomogenise
+        proj = (H @ pts_h.T).T  # (M, 3)
+        proj = proj[:, :2] / proj[:, 2:3]  # dehomogenise
         return proj
 
     reproj_target = reproject(H_fwd, pts_ref.astype(np.float64))
-    reproj_ref    = reproject(H_bwd, pts_target.astype(np.float64))
+    reproj_ref = reproject(H_bwd, pts_target.astype(np.float64))
 
     err_fwd = np.linalg.norm(reproj_target - pts_target.astype(np.float64), axis=1)
-    err_bwd = np.linalg.norm(reproj_ref    - pts_ref.astype(np.float64),    axis=1)
+    err_bwd = np.linalg.norm(reproj_ref - pts_ref.astype(np.float64), axis=1)
 
     return float((err_fwd.mean() + err_bwd.mean()) / 2.0)
 
@@ -253,6 +249,7 @@ def _compute_reprojection_error(
 # ---------------------------------------------------------------------------
 # Core functions
 # ---------------------------------------------------------------------------
+
 
 def estimate_rotation(
     kpts_ref: np.ndarray,
@@ -295,18 +292,17 @@ def estimate_rotation(
     """
     if len(kpts_ref) < 5:
         raise ValueError(
-            f"Need at least 5 point correspondences for Essential Matrix, "
-            f"got {len(kpts_ref)}."
+            f"Need at least 5 point correspondences for Essential Matrix, got {len(kpts_ref)}."
         )
 
     # cv2.findEssentialMat expects float64
-    pts_ref    = kpts_ref.astype(np.float64)
+    pts_ref = kpts_ref.astype(np.float64)
     pts_target = kpts_target.astype(np.float64)
 
     # --- Essential Matrix via 5-point RANSAC ---
     # focal and pp are derived from K for the OpenCV API variant that accepts them.
     focal = float(K[0, 0])
-    pp    = (float(K[0, 2]), float(K[1, 2]))
+    pp = (float(K[0, 2]), float(K[1, 2]))
 
     E, cv_inlier_mask = cv2.findEssentialMat(
         pts_ref,
@@ -346,9 +342,7 @@ def estimate_rotation(
 
     num_inliers = int(final_inlier_mask.sum())
 
-    reprojection_error = _compute_reprojection_error(
-        kpts_ref, kpts_target, R, K, final_inlier_mask
-    )
+    reprojection_error = _compute_reprojection_error(kpts_ref, kpts_target, R, K, final_inlier_mask)
 
     if reprojection_error > 3.0:
         logger.warning(
@@ -406,15 +400,13 @@ def match_views(
     # --- Input validation ---
     for name, img in [("image_ref", image_ref), ("image_target", image_target)]:
         if img.ndim != 3 or img.shape[2] != 3:
-            raise ValueError(
-                f"{name} must be a BGR image with shape (H, W, 3), got {img.shape}."
-            )
+            raise ValueError(f"{name} must be a BGR image with shape (H, W, 3), got {img.shape}.")
         if img.dtype != np.uint8:
             raise ValueError(f"{name} must be uint8, got {img.dtype}.")
 
     # --- Feature extraction ---
     matcher = FeatureMatcher()
-    feats_ref    = matcher.extract(image_ref)
+    feats_ref = matcher.extract(image_ref)
     feats_target = matcher.extract(image_target)
 
     # --- LightGlue matching ---
@@ -427,9 +419,7 @@ def match_views(
         ) from exc
 
     matches_dict = matcher.match(feats_ref, feats_target)
-    kpts_ref, kpts_target = _extract_matched_keypoints(
-        feats_ref, feats_target, matches_dict, rbd
-    )
+    kpts_ref, kpts_target = _extract_matched_keypoints(feats_ref, feats_target, matches_dict, rbd)
 
     if len(kpts_ref) < 5:
         raise ValueError(
@@ -445,9 +435,9 @@ def match_views(
         H_t, W_t = image_target.shape[:2]
         u = np.clip(kpts_target[:, 0].astype(int), 0, W_t - 1)
         v = np.clip(kpts_target[:, 1].astype(int), 0, H_t - 1)
-        on_obstacle = obstacle_mask[v, u] > 0        # True if inside mask
+        on_obstacle = obstacle_mask[v, u] > 0  # True if inside mask
         keep = ~on_obstacle
-        kpts_ref    = kpts_ref[keep]
+        kpts_ref = kpts_ref[keep]
         kpts_target = kpts_target[keep]
         logger.debug(
             "[match_views] Obstacle mask removed %d / %d keypoints from target.",

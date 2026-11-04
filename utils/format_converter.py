@@ -29,14 +29,11 @@ def to_lightglue(image: np.ndarray) -> torch.Tensor:
         (3, H, W) float32 tensor in [0, 1], RGB channel order
     """
     assert image is not None and image.size > 0, "Empty image"
-    assert image.ndim == 3 and image.shape[2] == 3, \
-        f"Expected (H, W, 3), got {image.shape}"
+    assert image.ndim == 3 and image.shape[2] == 3, f"Expected (H, W, 3), got {image.shape}"
     assert image.dtype == np.uint8, f"Expected uint8, got {image.dtype}"
 
     rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
-    tensor = torch.from_numpy(
-        rgb.astype(np.float32) / 255.0
-    ).permute(2, 0, 1)  # HWC → CHW
+    tensor = torch.from_numpy(rgb.astype(np.float32) / 255.0).permute(2, 0, 1)  # HWC → CHW
     return tensor
 
 
@@ -50,8 +47,7 @@ def from_lightglue(tensor: torch.Tensor) -> np.ndarray:
     Returns:
         (H, W, 3) BGR uint8 ndarray
     """
-    assert tensor.ndim == 3 and tensor.shape[0] == 3, \
-        f"Expected (3, H, W), got {tensor.shape}"
+    assert tensor.ndim == 3 and tensor.shape[0] == 3, f"Expected (3, H, W), got {tensor.shape}"
 
     np_img = tensor.cpu().numpy().transpose(1, 2, 0)  # CHW → HWC
     np_img = (np_img * 255.0).clip(0, 255).astype(np.uint8)
@@ -73,15 +69,14 @@ def to_ultralytics(image: np.ndarray, size: int = 640) -> torch.Tensor:
     Bug fixed: original code used 'img' inside function but parameter was 'image'.
     """
     assert image is not None and image.size > 0, "Empty image"
-    assert image.ndim == 3 and image.shape[2] == 3, \
-        f"Expected (H, W, 3), got {image.shape}"
+    assert image.ndim == 3 and image.shape[2] == 3, f"Expected (H, W, 3), got {image.shape}"
     assert size % 32 == 0, f"Size must be a multiple of 32, got {size}"
 
-    rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)           # BGR → RGB
-    resized = cv2.resize(rgb, (size, size))                # resize to model input
-    tensor = torch.from_numpy(resized).permute(2, 0, 1)   # HWC → CHW
-    tensor = tensor.float() / 255.0                        # normalize [0, 1]
-    tensor = tensor.unsqueeze(0)                           # CHW → BCHW (batch=1)
+    rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)  # BGR → RGB
+    resized = cv2.resize(rgb, (size, size))  # resize to model input
+    tensor = torch.from_numpy(resized).permute(2, 0, 1)  # HWC → CHW
+    tensor = tensor.float() / 255.0  # normalize [0, 1]
+    tensor = tensor.unsqueeze(0)  # CHW → BCHW (batch=1)
     return tensor
 
 
@@ -95,13 +90,10 @@ def format_converter(image: np.ndarray, fmt: str, **kwargs) -> torch.Tensor | np
         fmt:    "to_lightglue" | "to_cv" | "to_ultralytics"
     """
     dispatch = {
-        "to_lightglue":   to_lightglue,
-        "to_cv":          from_lightglue,
+        "to_lightglue": to_lightglue,
+        "to_cv": from_lightglue,
         "to_ultralytics": to_ultralytics,
     }
     if fmt not in dispatch:
-        raise ValueError(
-            f"Unknown format '{fmt}'. "
-            f"Valid options: {list(dispatch.keys())}"
-        )
+        raise ValueError(f"Unknown format '{fmt}'. Valid options: {list(dispatch.keys())}")
     return dispatch[fmt](image, **kwargs)
