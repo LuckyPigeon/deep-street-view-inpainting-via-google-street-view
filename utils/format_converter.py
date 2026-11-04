@@ -14,8 +14,8 @@ Bugs fixed from eval_model.py:
 """
 
 import cv2
-import torch
 import numpy as np
+import torch
 
 
 def to_lightglue(image: np.ndarray) -> torch.Tensor:

@@ -9,17 +9,9 @@ Full implementation: discussed and ready.
 See implementation plan for usage notes.
 """
 
-import os
-import cv2
-import math
-import time
-import json
-import hashlib
-import requests
-import numpy as np
-from pathlib import Path
 from dataclasses import dataclass
-from typing import Optional
+
+import numpy as np
 from dotenv import load_dotenv
 
 load_dotenv()

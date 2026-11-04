@@ -32,7 +32,6 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Optional
 
 import cv2
 import numpy as np
@@ -75,9 +74,9 @@ class FeatureMatcher:
     matches = matcher.match(feats0, feats1)
     """
 
-    _instance: Optional["FeatureMatcher"] = None
+    _instance: FeatureMatcher | None = None
 
-    def __new__(cls, max_keypoints: int = 2048, device: str = "auto") -> "FeatureMatcher":
+    def __new__(cls, max_keypoints: int = 2048, device: str = "auto") -> FeatureMatcher:
         if cls._instance is not None:
             return cls._instance
 
@@ -366,7 +365,7 @@ def match_views(
     image_target: np.ndarray,
     K: np.ndarray,
     min_inliers: int = 20,
-    obstacle_mask: Optional[np.ndarray] = None,
+    obstacle_mask: np.ndarray | None = None,
 ) -> MatchResult:
     """
     End-to-end feature matching pipeline: extract → match → filter → R.

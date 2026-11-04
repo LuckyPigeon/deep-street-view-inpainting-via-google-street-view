@@ -38,7 +38,6 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Optional
 
 import cv2
 import numpy as np
@@ -189,8 +188,8 @@ def transfer_pixels(
     hole_mask: np.ndarray,
     R: np.ndarray,
     K: np.ndarray,
-    ref_depth: Optional[np.ndarray] = None,
-    target_depth: Optional[np.ndarray] = None,
+    ref_depth: np.ndarray | None = None,
+    target_depth: np.ndarray | None = None,
     occlusion_tolerance: float = 0.2,
     bounds_margin: float = 2.0,
     ring_px: int = 8,
