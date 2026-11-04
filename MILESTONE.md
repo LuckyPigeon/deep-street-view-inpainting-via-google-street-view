@@ -35,10 +35,10 @@
 | D8 | 2026-11-03 | pixel transfer v2：ref → target 前向 warp，使用 ref 的公制深度 + z-buffer | §8.4 |
 | D9 | 2026-11-03 | 保留現有模組介面；純旋轉版本保留（改用 Homography / 解析 R，僅用於同 pano 補畫面外），v2 另加函式 | 不破壞已完成工作 |
 | D10 | 2026-11-03 | projection 座標約定修正：heading 0 = North、pitch 繞相機自身 x 軸、影像 v 向下 | §3 |
-| D11 | 2026-11-03 | 分支：`main` ← 開發項目（`p5-infra`）← 小項目（`p5-infra-1`），依序合併，MR 由使用者合併 | CLAUDE.md §6 |
+| D11 | 2026-11-03 | 分支：`main` ← 開發項目（`p5-infra`）← 小項目（`p5-infra-1`），依序合併，PR 由使用者合併 | CLAUDE.md §6 |
 | D12 | 2026-11-05 | Inpainting：給 LaMa **硬遮罩**（可小幅 dilate），在本專案端用羽化 alpha 做軟混合；LaMa 腳本為 `bin/predict.py` | §9 |
 | D13 | 2026-11-05 | `src/` 為 Python package；模組間相對 import；從 repo 根目錄 `python -m src.<module>` 執行 | 目錄結構 |
-| D14 | 2026-11-05 | 平台為 GitLab：Merge Request、`glab` | remote 為 gitlab.com |
+| D14 | 2026-11-05 | 平台為 GitHub（`github.com/LuckyPigeon/deep-street-view-inpainting-via-google-street-view`，private）：Pull Request、`gh`；GitLab repo 已刪除。換行統一 LF（`.gitattributes`） | 可用 GitHub connector 讓 Claude 直接推 docs 分支 |
 | D15 | 2026-11-05 | v2 前向 warp 只接受公制深度（ZoeDepth）；MiDaS 結果未經稀疏點尺度對齊前不得進 v2 | §8.4，MiDaS 為相對逆深度 |
 
 ---

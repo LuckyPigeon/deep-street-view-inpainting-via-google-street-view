@@ -12,5 +12,5 @@ Codex 不修改本檔；想到新項目列在回報「待決定」。
 | F5 | 偵測類別擴充：truck (7)、motorcycle (3)、person (0) | Implementation_Plan Phase 2 | 台灣街景機車多，Phase 7 評估時決定 |
 | F6 | 前向 warp 裂縫處理的進階做法（splat 權重、反向 refine） | D8 | 6-3 的基本版不足時 |
 | F7 | Reference 基線範圍實驗（暫定 5–15 m） | MILESTONE「Reference 選擇」 | Phase 7 |
-| F8 | CI（GitLab CI：ruff + pytest，不含 network / model） | P5-1 | P5 合併後 |
+| F8 | CI（GitHub Actions：ruff + pytest，不含 network / model） | P5-1 | P5 合併後 |
 | F9 | 高度差：metadata 無高度，坡道場景假設 ΔY = 0 會有誤差 | MILESTONE §8.2 | 坡道場景失敗時 |
