@@ -213,7 +213,7 @@ Handoff: `handoff/2026-11-03_p5_infra.md`. Branch `p5-infra`.
 - P5-1 pytest + ruff, `.gitignore` / `.env.example` fix, port projection sanity checks
 - P5-2 `data_loader.py` (metadata-first, disk cache, retries, `fetch_neighbor_frames`)
 - P5-3 `inpainting.py` fixes per D12
-- P5-4 model-free unit tests for existing modules, README status, wrap-up MR
+- P5-4 model-free unit tests for existing modules, README status, wrap-up PR
 
 ---
 

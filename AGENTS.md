@@ -1,7 +1,7 @@
 # AGENTS.md — streetview_inpaint
 
 這份檔案是給 Codex 的工作規則。每個 session 開始前先讀完並遵守。
-所有回報、MR 說明、文件一律使用**繁體中文**；程式碼註解使用英文。
+所有回報、PR 說明、文件一律使用**繁體中文**；程式碼註解使用英文。
 
 ---
 
@@ -42,7 +42,7 @@ Import 規則（D13）：
 
 ## 2. 你的角色
 
-- 只做交接 prompt 指定的**那一個子任務**，做完、開 MR、回報，然後停下來。
+- 只做交接 prompt 指定的**那一個子任務**，做完、開 PR、回報，然後停下來。
 - 規格沒寫到、或規格與程式碼矛盾 → **不要自己決定**，列在回報「待決定」並附建議。
 - 不確定某段程式屬不屬於這次範圍 → 不做，列「待決定」。
 
@@ -52,11 +52,11 @@ Import 規則（D13）：
 2. **不改規格文件**（MILESTONE、Implementation_Plan、future_work、CLAUDE.md、handoff）。
 3. **不勾驗收清單**，使用者驗收後才勾。
 4. **不碰 API key 與正式設定**：不建立、不讀出、不印出 `.env` 內容；不把任何 key 寫進程式、測試、log 或 commit。測試一律不打真的 Google API（見 §8）。
-5. **不直接 commit 到 `main` 或開發項目分支**（只在小項目分支 commit），**不 merge 任何 MR**（包含自己開的）。
+5. **不直接 commit 到 `main` 或開發項目分支**（只在小項目分支 commit），**不 merge 任何 PR**（包含自己開的）。
 6. 不 rebase 或 force push 已推送的分支。
 7. 不自己加新的大型相依套件（新模型、新框架）；需要時列「待決定」。
 
-## 4. 分支與 MR（GitLab）
+## 4. 分支與 PR（GitHub）
 
 ```
 main               正式（開發項目驗收完才由使用者合併）
@@ -64,16 +64,16 @@ main               正式（開發項目驗收完才由使用者合併）
    └─ p5-infra-1   小項目（子任務），一個一條，從開發項目分支開
 ```
 
-- Remote 在 GitLab（`gitlab.com/LuckyPigeon/deep-street-view-inpainting-via-different-angle`），用 **Merge Request（MR）**，CLI 用 `glab`（不是 `gh`）。開 MR：`glab mr create --source-branch p5-infra-1 --target-branch p5-infra --title "..." --description-file report.md`。`glab` 不可用或未登入 → 推分支後在回報寫明，讓使用者手動開 MR。
+- Remote 在 GitHub（`github.com/LuckyPigeon/deep-street-view-inpainting-via-google-street-view`，private），用 **Pull Request（PR）**，CLI 用 `gh`。開 PR：`gh pr create --base p5-infra --head p5-infra-1 --title "..." --body-file report.md`。`gh` 不可用或未登入 → 推分支後在回報寫明，讓使用者手動開 PR。
 - 分支名稱用**連字號**，不用斜線（`p5-infra` 與 `p5-infra-1` 才能並存）。
-- 小項目分支從**開發項目分支**開，MR 目標是**開發項目分支**。開發項目的最後一個小項目另開 MR：開發項目分支 → `main`。
+- 小項目分支從**開發項目分支**開，PR 目標是**開發項目分支**。開發項目的最後一個小項目另開 PR：開發項目分支 → `main`。
 - 合併順序：`p5-infra-1` → `p5-infra`，全部小項目合併後使用者在 `p5-infra` 驗收，再 `p5-infra` → `main`。
 - 開工前：
   1. `git fetch origin`
-  2. 確認前一個小項目的 MR **已合併**進開發項目分支；沒合併就停下來回報，不要開工。
+  2. 確認前一個小項目的 PR **已合併**進開發項目分支；沒合併就停下來回報，不要開工。
   3. `git checkout <開發項目分支> && git pull`，再開小項目分支。
   4. prompt 若要求「先把 main 合併進開發項目分支」（Claude 中途改了規格時），用 `git merge origin/main`（不要 rebase）。
-- MR 標題：`[p5-infra-1] 測試與 lint 基礎建設`；MR 說明 = 依 §12 格式的完整回報。
+- PR 標題：`[p5-infra-1] 測試與 lint 基礎建設`；PR 說明 = 依 §12 格式的完整回報。
 - 為什麼不能碰 `main`：`main` 代表已驗收的版本；`.env` 裡的 Google Maps API key 是付費的，任何會打 API 的程式或測試跑在 CI / 正式設定上都會扣費。
 
 ## 5. 決策規則
@@ -106,7 +106,7 @@ main               正式（開發項目驗收完才由使用者合併）
 自動修正先跑：`ruff format . && ruff check --fix .`
 
 - Python ≥ 3.10，檔案開頭 `from __future__ import annotations`。
-- 換行：repo 在 Windows 上維護，交給 git 的 `core.autocrlf` 處理；不要整檔轉換換行符號（會讓 diff 變成整檔）。
+- 換行：一律 LF，由 `.gitattributes`（`* text=auto eol=lf`）控制；不要整檔轉換換行符號（會讓 diff 變成整檔）。
 - 縮排 4 空格；行寬 100；字串用**雙引號**。
 - 型別標註：所有公開函式的參數與回傳值都要標。
 - 公開函式要有 NumPy 風格 docstring（`Parameters` / `Returns` / `Raises`），並寫出陣列 shape 與 dtype：
@@ -165,7 +165,7 @@ python -m src.projection      # 舊的 sanity check 仍要能跑
 
 - 一次只開**一個**子任務的 session，照 prompt 的順序。子任務彼此相依，**不要平行開**（平行會各自從舊的開發項目分支出發、互相衝突，也跳過使用者 review）。
 - 給子 session 的內容 =〈共用前言〉＋該子任務〈任務〉**原文**，不改寫、不摘要，並要求它先讀 `AGENTS.md`。
-- 子任務開出 MR 後**停下來**，等使用者合併並說「繼續」才開下一個。
+- 子任務開出 PR 後**停下來**，等使用者合併並說「繼續」才開下一個。
 - 協調者自己不寫程式、不 merge、不改規格；子 session 的回報原樣轉給使用者。
 - 標「使用者手動」的步驟不代做，輪到時提醒使用者。
 - 全部完成後彙整所有子任務的「實作推出來的規則」「暫定文字」「待決定」。
@@ -174,8 +174,8 @@ python -m src.projection      # 舊的 sanity check 仍要能跑
 ## 12. 回報格式（固定）
 
 ```
-## 1. 分支與 MR
-分支：p5-infra-1 → p5-infra（最後一個小項目另附 p5-infra → main 的 MR）｜MR：<連結>｜commit：<hash 列表>
+## 1. 分支與 PR
+分支：p5-infra-1 → p5-infra（最後一個小項目另附 p5-infra → main 的 PR）｜PR：<連結>｜commit：<hash 列表>
 
 ## 2. 做了什麼
 （逐條對照子任務步驟編號）

@@ -32,7 +32,7 @@
 
 4. 與 Codex 分工
 
-本專案採 Claude × Codex 混合開發。Claude 負責想清楚、定案、寫文件與核心邏輯；Codex 照規格實作；使用者拍板、review、合併 MR。
+本專案採 Claude × Codex 混合開發。Claude 負責想清楚、定案、寫文件與核心邏輯；Codex 照規格實作；使用者拍板、review、合併 PR。
 
 Claude 負責
 - 架構與「要做什麼」：提方案讓使用者選，定案後以 D 編號寫回 `MILESTONE.md`。
@@ -56,31 +56,33 @@ Codex 負責
 界線（Codex 不可以做）
 - 不改規格文件與核心模組演算法；規格沒寫或與程式矛盾的行為列「待決定」
 - 不勾驗收清單、不碰 `.env` / API key、不打真的付費 API
-- 不直接 commit 到 `main` 或開發項目分支、不 merge MR
+- 不直接 commit 到 `main` 或開發項目分支、不 merge PR
 
 ---
 
 5. 流程
 
-1. Claude 與使用者定案 → 寫回文件 → 產出 `handoff/YYYY-MM-DD_階段_主題.md`。使用者把文件 commit 到 `main`。**文件要在開開發項目分支之前進 `main`**，Codex 才看得到。
+1. Claude 與使用者定案 → 寫回文件 → 產出 `handoff/YYYY-MM-DD_階段_主題.md` → Claude 開 `docs-<主題>` 分支並開 PR 到 `main`，使用者合併。**文件要在開開發項目分支之前進 `main`**，Codex 才看得到。
 2. 使用者從 `main` 開開發項目分支（例 `p5-infra`），每個小項目開一個 Codex session（〈共用前言〉＋〈任務〉），或把整份 handoff 交給 Codex 當協調者。
-3. Codex 在小項目分支（例 `p5-infra-1`）實作，開 MR 回開發項目分支，MR 說明附回報。
-4. 使用者 review、合併；需要時把回報或 MR 連結帶回 Claude。
-5. 所有小項目合併後，使用者在開發項目分支統一驗收；Codex 開 開發項目分支 → `main` 的 MR。
+3. Codex 在小項目分支（例 `p5-infra-1`）實作，開 PR 回開發項目分支，PR 說明附回報。
+4. 使用者 review、合併；需要時把回報或 PR 連結帶回 Claude。
+5. 所有小項目合併後，使用者在開發項目分支統一驗收；Codex 開 開發項目分支 → `main` 的 PR。
 6. 合併 `main` 前 Claude 提醒要補做的事（套件、模型權重、`.env`、快取清除、LaMa 路徑）。
 
 ---
 
-6. 分支（GitLab）
+6. 分支（GitHub）
 
 ```
 main               正式（開發項目驗收完才由使用者合併）
 └─ p5-infra        開發項目，一個 handoff 一條，從 main 開
    └─ p5-infra-1   小項目，一個一條，從開發項目分支開
 ```
-- Remote：`gitlab.com/LuckyPigeon/deep-street-view-inpainting-via-different-angle`。用 Merge Request（MR），CLI 為 `glab`。
+- Remote：`github.com/LuckyPigeon/deep-street-view-inpainting-via-google-street-view`（private，2026-11-05 由 GitLab 搬來，GitLab 已刪除）。用 Pull Request（PR），CLI 為 `gh`。
+- 換行一律 LF（`.gitattributes`：`* text=auto eol=lf`）。
 - 名稱用連字號、不用斜線；開發項目名 `p<階段>-<主題>`，小項目加 `-<序號>`。
-- 合併順序：小項目 → 開發項目 → `main`。MR 一律由使用者合併，Claude 與 Codex 都不 merge。
+- 合併順序：小項目 → 開發項目 → `main`。PR 一律由使用者合併，Claude 與 Codex 都不 merge。
+- Claude 的文件改動：開 `docs-<主題>` 分支 → PR 到 `main`，由使用者合併（不直接 push `main`）。
 - 開發項目進行中 Claude 改了規格（已進 `main`）→ 下一個小項目 prompt 要求 Codex 先 `git merge origin/main` 進開發項目分支；不 rebase 已推送歷史。
 
 ---
@@ -95,7 +97,7 @@ main               正式（開發項目驗收完才由使用者合併）
 > 用法：每個小項目開一次 Codex session =〈共用前言〉＋該小項目〈任務〉；或整份交給 Codex 當協調者，依 AGENTS.md 一次開一個子 session。
 > 建議模型：協調者〈輕度〉；X-1〈高〉、X-2〈中度〉…
 > 順序：X-1 → X-2 → …；哪些步驟是使用者手動。
-> 分支：開發項目分支名稱；小項目分支與 MR 目標。
+> 分支：開發項目分支名稱；小項目分支與 PR 目標。
 > 前提：開工前要先完成的事。
 
 ## 〈共用前言〉（每次都貼）
@@ -104,7 +106,7 @@ main               正式（開發項目驗收完才由使用者合併）
 - 「規格沒寫到或與程式矛盾 → 列待決定；只做指定小項目，做完停下來，依 AGENTS.md 格式回報」
 
 ## 〈任務〉X-1 〈名稱〉（建議模型：〈強度〉）
-任務 X-1（分支 xxx-1 → MR 到 xxx）：
+任務 X-1（分支 xxx-1 → PR 到 xxx）：
 1. 編號步驟（檔案、函式、文字都寫具體）
 驗收：要通過的指令與行為（含測試案例表）
 不要做：範圍外的事
@@ -114,7 +116,7 @@ main               正式（開發項目驗收完才由使用者合併）
 - 依「核心 / 資料層 → I/O → 串接 → 收尾」拆，每個小項目可單獨驗收。
 - 核心邏輯放第一個，測試案例清單寫在同一個小項目裡。
 - 未定案的文字標「暫定」。
-- 最後一個小項目彙整「實作推出來的規則」「暫定文字」「待決定」，並開 開發項目分支 → `main` 的 MR。
+- 最後一個小項目彙整「實作推出來的規則」「暫定文字」「待決定」，並開 開發項目分支 → `main` 的 PR。
 
 選模型（2026/11，Codex 用 GPT-6.1 Sol；強度：輕度 → 中度 → 高 → 超高 → Ultra）：
 
