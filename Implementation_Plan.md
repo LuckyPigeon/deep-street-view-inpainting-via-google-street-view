@@ -1,50 +1,58 @@
-# streetview_inpaint
+# streetview_inpaint — Implementation Plan
 
-Removes obstacles (vehicles) from Google Street View images by leveraging
-background information visible in adjacent-angle frames, with AI inpainting
-as a fallback for residual holes.
+Removes obstacles (vehicles) from Google Street View images by using
+background visible from **neighbouring panoramas along the street**
+(different camera positions), with AI inpainting as a fallback for
+residual holes.
+
+> Source of truth for maths and decisions: `MILESTONE.md` (decision log D1–D15).
+> This file tracks phases, interfaces and status. Revised 2026-11-05.
 
 ---
 
 ## Pipeline overview
 
 ```
-data_loader.py      — fetch frames from Street View API, cache to disk
-projection.py       — equirectangular ↔ perspective, K matrix, rotation matrix
-segmentation.py     — YOLOv8-seg obstacle masks
-matching.py         — LightGlue feature matching → rotation matrix R
-depth.py            — ZoeDepth metric depth estimation
-pixel_transfer.py   — warp reference pixels into target frame holes  ★ core
-inpainting.py       — LaMa inpainting for residual holes
-pipeline.py         — end-to-end orchestration + evaluation metrics
+src/data_loader.py      — fetch frames + metadata from Street View API, disk cache
+src/projection.py       — K matrix, camera rotation, equirect ↔ perspective, lat/lng → ENU
+src/segmentation.py     — YOLOv8-seg obstacle masks
+src/matching.py         — SuperPoint + LightGlue → relative pose (R, t̂)
+src/depth.py            — ZoeDepth metric depth (MiDaS fallback, relative only)
+src/pixel_transfer.py   — warp reference pixels into target holes  ★ core
+src/inpainting.py       — LaMa / Telea for residual holes
+src/pipeline.py         — end-to-end orchestration + evaluation metrics
 ```
 
-Data flow:
+Data flow (after D6):
 
 ```
 StreetViewClient
-    └── MultiViewScene
-            ├── target:     StreetViewFrame  ──► segmentation.py → SegmentationResult (hole mask)
-            │                                ──► matching.py     → MatchResult (R matrix)
-            │                                ──► depth.py        → DepthResult
-            └── references: StreetViewFrame[]──► pixel_transfer.py → TransferResult
-                                                     └── inpainting.py  → final output
+    ├── fetch_frame(lat, lng, heading)                 → target
+    └── fetch_neighbor_frames(lat, lng, heading, ±d)   → references (different positions)
+
+target ──► segmentation.py → SegmentationResult (hole mask)
+       ──► depth.py        → target depth (background depth for occlusion test)
+ref_i  ──► depth.py        → metric ref depth (for forward warp)
+(ref_i, target) ──► matching.py → R, t̂     + GPS baseline (metadata) → t
+ref_i ──► pixel_transfer.py (v2) → TransferResult
+                └── merge → inpainting.py → final output
 ```
 
 ---
 
 ## Implementation status
 
-| Module            | Status    | Phase |
-|-------------------|-----------|-------|
-| data_loader.py    | stub      | 0     |
-| projection.py     | ✅ done   | 1     |
-| segmentation.py   | stub      | 2     |
-| matching.py       | stub      | 2     |
-| depth.py          | stub      | 2     |
-| pixel_transfer.py | stub      | 3     |
-| inpainting.py     | stub      | 4     |
-| pipeline.py       | stub      | 5     |
+| Module               | Status                         | Phase |
+|----------------------|--------------------------------|-------|
+| data_loader.py       | stub → P5-2                    | 0 / 5 |
+| projection.py        | done; conventions wrong (D10)  | 1 / 6 |
+| segmentation.py      | done                           | 2     |
+| matching.py          | done (pure-rotation assumption)| 2 / 6 |
+| depth.py             | done                           | 2     |
+| pixel_transfer.py    | done (v1, pure rotation)       | 3 / 6 |
+| inpainting.py        | done; mask handling → P5-3     | 4 / 5 |
+| tests / lint         | none → P5-1, P5-4              | 5     |
+| pipeline.py          | stub                           | 7     |
 
 ---
 
@@ -52,285 +60,229 @@ StreetViewClient
 
 ### Phase 0 — Directory structure and environment (done)
 
-Establishes the empty project skeleton.
-All modules exist as stubs with correct dataclass definitions and
-`NotImplementedError` bodies, so `import streetview_inpaint` passes cleanly.
+Layout: `src/` (package), `utils/`, `requirements.txt`, `.env.example`, `README.md`.
+Run everything from the repo root as modules: `python -m src.<module>` (D13).
 
-Produces: directory layout, `requirements.txt`, `.env.example`, `README.md`.
+Known issues (fixed in P5-1):
+- `.gitignore` ignores `env.example` (so the template is never versioned) and
+  lists `pycache/` instead of `__pycache__/`.
+- README says `cp .env.example .env` but the file is named `env.example`.
 
 ---
 
-### Phase 1 — `projection.py` (done)
-
-The geometric foundation for all downstream modules.
-Must be completed before any other module that touches camera geometry.
-
-**Functions implemented:**
+### Phase 1 — `projection.py` (done; conventions to be fixed in Phase 6-1)
 
 `build_camera_matrix(width, height, fov_deg) → K`
-Derives the (3×3) intrinsic matrix from image size and horizontal FOV:
-`f = W / (2 · tan(fov/2))`, `cx = W/2`, `cy = H/2`.
+`f = W / (2 · tan(fov/2))`, `cx = W/2`, `cy = H/2`. Correct.
 
-`build_rotation_matrix(heading_deg, pitch_deg) → R_cam`
-Rotation from camera space to world space: `R_cam = Rx(pitch) · Ry(heading)`.
-World convention: +X East, +Y Up, +Z South.
+`build_rotation_matrix(heading_deg, pitch_deg) → R_cam` (camera → world)
+World: +X East, +Y Up, +Z South. Camera: x right, y down, z forward.
+- **Current code** `Rx(pitch) · Ry(heading)` is wrong on three counts
+  (heading 0 faces South; pitch rotates about the world X axis; image v maps to world up).
+- **Target (D10)**: `R_cam = [r | d | f]` with
+  `f = (sin h cos p, sin p, −cos h cos p)`, `r = (cos h, 0, sin h)`, `d = f × r`.
+  See MILESTONE §3.
 
-`rotation_matrix_between_views(h1, p1, h2, p2) → R`
-Analytic rotation from camera-1 to camera-2: `R = R2ᵀ · R1`.
-Used by `pipeline.py` as a ground-truth baseline to validate the
-feature-based R recovered by `matching.py`.
+`rotation_matrix_between_views(h1, p1, h2, p2) → R = R2ᵀ · R1`
+Formula is correct; result becomes correct once `R_cam` is fixed. Still valid across
+different positions because Static API imagery is north-aligned.
 
-`equirect_to_perspective(equirect_img, heading, pitch, fov, out_size)`
-Vectorized crop from a 360° equirectangular panorama. Builds a
-`(map_x, map_y)` coordinate grid over all output pixels in one NumPy
-pass, then calls `cv2.remap` once with `BORDER_WRAP` for seamless
-longitude wraparound.
+`equirect_to_perspective(...)`, `perspective_to_equirect_coords(...)`
+Longitude must become `atan2(X, −Z)` (D10). Not on the main path (Static API returns
+perspective crops). The old note "used by pixel_transfer to look up the reference
+panorama" is wrong: references are perspective frames.
 
-`perspective_to_equirect_coords(pts_2d, heading, pitch, fov, out_size, equirect_size)`
-Inverse of the above. Maps perspective image points to their equirect
-coordinates. Used by `pixel_transfer.py` to look up source pixel
-positions in the reference panorama for each hole pixel.
-
-**Sanity checks (all pass):**
-- Centre pixel round-trip error: 0.0000 px
-- Rotation matrix orthogonality / det: `7e-18` / `0`
-- Same-view rotation = identity: `1e-16`
-- R(1→2) and R(2→1) are mutual transposes: `0`
-
-**Consumed by:**
-`matching.py`, `pixel_transfer.py`, `pipeline.py`
+**Sanity checks**: the existing four pass but none tests direction. Direction cases are
+added in Phase 6-1 (heading 0/90/180/270, pitch ±30, turning right moves content left,
+v increases downward).
 
 ---
 
-### Phase 2 — Detection and matching modules (not started)
-
-Three modules in dependency order: `segmentation.py` → `matching.py` → `depth.py`.
-`matching.py` design is already finalised from prior discussion; paste directly.
+### Phase 2 — Detection, matching, depth (done)
 
 #### `segmentation.py`
 
-YOLOv8-seg instance segmentation for cars (class 2) and buses (class 5).
+YOLOv8-seg for cars (class 2) and buses (class 5); singleton `ModelRegistry`;
+masks resized to (H, W); dilation by `dilation_px` (default 8);
+`combined_mask` = union, uint8 0/255.
 
-Key design decisions:
-- **Singleton model loading** via `ModelRegistry`. The YOLO model is loaded
-  once and cached; subsequent calls reuse the same instance.
-- **Mask resize** to original image resolution before returning. YOLOv8 outputs
-  masks at a reduced resolution; they must be upsampled to (H, W) to align
-  with the input image pixel grid.
-- **Mask dilation** by `dilation_px` (default 8) to ensure obstacle edges are
-  fully covered. Undilated masks often leave a 1–3 px fringe of obstacle pixels
-  around the boundary.
-- **`combined_mask`**: binary union of all instance masks (uint8, 0 or 255).
-  This single mask is what downstream modules consume.
-
-Output `SegmentationResult` fields:
 ```
-masks:         (N, H, W) float32  — per-instance masks
+masks:         (N, H, W) float32
 bboxes:        (N, 4)    float32  — [x1, y1, x2, y2]
-classes:       (N,)      int      — class IDs
-combined_mask: (H, W)    uint8    — union mask, 0 or 255
+classes:       (N,)      int
+combined_mask: (H, W)    uint8    — 0 or 255
 ```
 
-Consumed by: `pixel_transfer.py` (defines hole pixels),
-`matching.py` (filters keypoints on the obstacle).
+Open question: trucks (class 7) and motorcycles (class 3) are common obstacles in
+Taiwanese street scenes; whether to include them is undecided (future_work).
 
 #### `matching.py`
 
-SuperPoint + LightGlue feature matching, followed by rotation matrix
-estimation via Essential Matrix decomposition.
+SuperPoint + LightGlue; keypoints inside the target obstacle mask are dropped before
+pose estimation.
 
-Key design decision — **Essential Matrix over Homography**:
-Street View frames share the same camera origin (pure rotation model).
-`cv2.findEssentialMat` + `cv2.recoverPose` is geometrically correct.
-`cv2.findHomography` introduces increasing distortion beyond ~30° heading
-delta and should not be used.
+**Corrected rationale** (replaces "Essential Matrix over Homography"):
+- Pure rotation (same pano): `H = K R K⁻¹` is exact for any angle; the Essential
+  Matrix degenerates (`E = [t]× R = 0`). Use homography or the analytic R (D9).
+- Neighbouring panos (translation, D6): Essential Matrix is correct; `recoverPose`
+  returns `R` and unit `t̂`; scale comes from the GPS baseline (D7).
 
-Key design decision — **obstacle mask filtering**:
-Before calling `estimate_rotation`, keypoints that fall inside
-`SegmentationResult.combined_mask` on the target frame are removed.
-Obstacle-surface keypoints corrupt the R estimate because the obstacle
-occupies different positions across frames.
+Current code uses `findEssentialMat` + `recoverPose` and **discards t**; it also
+assumes pure rotation in `_compute_reprojection_error`. Phase 6-2 adds:
+- `estimate_pose(...) → (R, t_unit, inlier_mask)`
+- reprojection error replaced by Sampson / point-to-epipolar-line distance
+- pure-rotation detection (small baseline / parallax) → fall back to analytic R
 
-Quality gates in `match_views()`:
-- Raises `ValueError` if inlier count < `min_inliers` (default 20).
-- Prints a warning if mean reprojection error > 3.0 px.
-- `pipeline.py` additionally compares the feature-based R against the
-  analytic R from `projection.rotation_matrix_between_views()`;
-  angular deviation > 2° triggers a quality warning.
+Quality gates: inliers < 20 → skip ref; error > 3 px → warn;
+angle(R, analytic R) > 2° → warn, prefer analytic;
+angle(t̂, GPS t) > 15° (provisional) → warn, prefer GPS direction.
 
-Output `MatchResult` fields:
 ```
-R:                   (3, 3) float64  — rotation matrix ref → target
+R:                   (3, 3) float64  — d_target = R · d_ref
 kpts_ref:            (N, 2) float32
 kpts_target:         (N, 2) float32
 inlier_mask:         (N,)   bool
 num_matches:         int
 reprojection_error:  float  (px)
+t_unit:              (3,)   float64  — added in Phase 6-2
 ```
-
-Consumed by: `pixel_transfer.py` (R matrix), `pipeline.py` (quality metrics).
 
 #### `depth.py`
 
-Monocular depth estimation. ZoeDepth is preferred because it outputs
-**metric depth in metres**, making values comparable across frames.
-MiDaS is the fallback and outputs relative inverse depth, which requires
-`scale_align()` before cross-frame comparison.
+ZoeDepth (metric, metres) preferred; MiDaS fallback (relative inverse depth).
+`scale_align(depth_ref, depth_target, overlap_mask)` aligns MiDaS scale.
 
-`scale_align(depth_ref, depth_target, overlap_mask)` adjusts the scale of
-`depth_ref` to match `depth_target` in the region where both frames overlap.
-Only meaningful for MiDaS (relative depth). ZoeDepth metric output can be
-compared directly.
+**Occlusion rule (corrected)**: a reference pixel is rejected when it is **closer**
+than the expected background behind the obstacle
+(`depth < (1 − τ) · expected_bg`, τ = 0.2), because a closer surface is the obstacle
+itself or another occluder. The old text said "exceeds", which was backwards; the code
+is correct.
 
-Consumed by: `pixel_transfer.py` (occlusion check: if a reference pixel's
-depth exceeds the expected background depth at the warp destination, that
-pixel is behind another surface and must not be transferred).
+D15: v2 forward warp requires metric depth. MiDaS output is not allowed into v2 until
+it is scale-aligned to sparse triangulated points (future_work).
 
 ---
 
-### Phase 3 — `pixel_transfer.py` (not started)
+### Phase 3 — `pixel_transfer.py` v1 (done, pure rotation)
 
-The core module. Fills obstacle holes in the target frame by warping pixels
-from reference frames using the rotation matrix R from `matching.py`.
+Backward mapping per hole pixel: `d_r = R.T · K⁻¹ p_t`, `p_r = K d_r / d_r.z`, bounds
+check, ring-median occlusion check, bilinear sample. Fully vectorised.
+Merge strategies: `merge_transfer_results_first_win`, `merge_transfer_results_weighted`.
 
-**Algorithm per hole pixel `(u, v)` in target:**
+Limitation: under pure rotation a ray through the obstacle still hits the obstacle in
+every view, so v1 can only fill parts of the hole that come from **outside the
+target's field of view**. It cannot reveal background behind the car. v1 is kept for
+that purpose (D9); the main path becomes v2.
 
 ```
-1. Back-project to ray:    d_t = normalize(K⁻¹ · [u, v, 1]ᵀ)
-2. Rotate to ref view:     d_r = R.T · d_t        (R.T = R⁻¹ for rotation matrices)
-3. Project to ref image:   p_r = K · (d_r / d_r[2])
-4. Validity checks:
-     a. p_r is within ref image bounds
-     b. ref pixel at p_r is not itself occluded (depth check via depth.py)
-5. If valid:   output[u, v] = bilinear_sample(ref_image, p_r)
-   If invalid: mark as residual → passed to inpainting.py
+output:         (H, W, 3) BGR
+residual_mask:  (H, W)   uint8
+coverage:       float    [0, 1]
 ```
-
-Note: step 2 uses `R.T` (the inverse of R), because `matching.py` computes
-R in the direction ref → target, but pixel transfer needs the reverse:
-given a target hole pixel, find its corresponding position in the ref frame.
-
-**Key implementation detail — vectorization:**
-The algorithm above is written per-pixel for clarity, but the implementation
-must be fully vectorized. Extract all hole pixel coordinates from
-`combined_mask` as an (M, 2) array, apply steps 1–3 as batch matrix
-operations, then filter and sample in bulk using `bilinear_sample()`.
-
-**Multi-reference strategy:**
-When multiple reference frames are available, `transfer_pixels()` is called
-once per reference. Each reference fills as many hole pixels as it can;
-pixels already filled by a previous reference are skipped. The order of
-references should be sorted by heading delta (smallest delta first) since
-closer views yield better-quality transfers.
-
-Output `TransferResult` fields:
-```
-output:         (H, W, 3) BGR  — target with holes partially filled
-residual_mask:  (H, W)   uint8 — pixels still empty after all references
-coverage:       float          — fraction of hole pixels filled (0–1)
-```
-
-Consumed by: `inpainting.py` (residual mask), `pipeline.py` (coverage metric).
 
 ---
 
-### Phase 4 — `inpainting.py` (not started)
+### Phase 4 — `inpainting.py` (done; mask handling fixed in P5-3)
 
-Fills residual holes remaining after `pixel_transfer.py` using LaMa
-(Large Mask inpainting). These residual holes occur when no valid reference
-pixel was found (reference frame also occluded, or outside image bounds).
+LaMa via subprocess (`method="lama"`), `lama_python` stub → Telea, `cv2_telea` fallback.
 
-**Edge feathering:**
-The boundary between transferred pixels and original pixels is feathered
-(Gaussian blur on the mask edge, `feather_px` default 8) before passing
-to LaMa. Without feathering, a sharp seam is visible at the boundary.
+Issues found in review (2026-11-05), fixed by D12 in P5-3:
+1. Feathered mask passed to LaMa → LaMa binarises (> 0) → the hole grows
+   (1×1 → 89 px at `feather_px=8`) and overwrites good transferred pixels.
+   Fix: hard mask (optionally dilated 3 px) to LaMa, soft alpha blend on our side.
+2. Script path: LaMa's entry point is `bin/predict.py`, run with `PYTHONPATH=<lama repo>`.
+3. Config: `--config-name=predict_config` does not exist; LaMa uses
+   `configs/prediction/default.yaml`. Default becomes "do not pass a config name".
+4. Output name follows the mask file name (`frame_mask.png`), not `frame.png`.
+5. Hard-coded `"python"`; make the interpreter configurable (default `sys.executable`).
+6. Unused imports (`os`, `Optional`).
 
-**Fallback:**
-`cv2.inpaint` (Telea algorithm) is available as a fast fallback that
-requires no additional model weights. Quality is lower but useful for
-rapid iteration during development.
+Items 2–4 follow the upstream repo layout and must be confirmed once on the machine
+that has LaMa installed (manual step in P5-3).
 
-LaMa setup: loaded as a local checkpoint. See
-`https://github.com/advimman/lama` for installation instructions.
-
-Output `InpaintResult` fields:
 ```
 output:  (H, W, 3) BGR
-method:  "lama" or "cv2_telea"
+method:  "lama" | "lama_python" | "cv2_telea"
 ```
 
 ---
 
-### Phase 5 — `pipeline.py` and evaluation (not started)
+### Phase 5 — Infrastructure, data_loader, inpainting fixes (in progress, Codex)
 
-End-to-end orchestration that wires all modules together and computes
-evaluation metrics.
+Handoff: `handoff/2026-11-03_p5_infra.md`. Branch `p5-infra`.
+- P5-1 pytest + ruff, `.gitignore` / `.env.example` fix, port projection sanity checks
+- P5-2 `data_loader.py` (metadata-first, disk cache, retries, `fetch_neighbor_frames`)
+- P5-3 `inpainting.py` fixes per D12
+- P5-4 model-free unit tests for existing modules, README status, wrap-up MR
 
-**Full pipeline call sequence:**
+---
+
+### Phase 6 — Multi-position geometry (Claude, spec in MILESTONE §8)
+
+- 6-1 `projection.py`: fix conventions (D10), add `latlng_to_local_xyz`, direction tests
+- 6-2 `matching.py`: `estimate_pose` with translation, epipolar error, GPS scale (D7)
+- 6-3 `pixel_transfer.py` v2: forward warp with metric ref depth, z-buffer,
+  crack handling, occlusion rule (D8, D15)
+
+Each sub-phase delivers formulas + numerically verified test cases; Claude writes the
+core function or a precise spec, Codex writes the tests.
+
+---
+
+### Phase 7 — `pipeline.py` and evaluation
 
 ```python
-scene     = StreetViewClient.fetch_multi_view(lat, lng, target_heading, ref_headings)
-seg       = segment_obstacles(scene.target.image)
-depth_t   = estimate_depth(scene.target.image)
+target = client.fetch_frame(lat, lng, heading)
+refs   = client.fetch_neighbor_frames(lat, lng, heading, offsets_m=[-10, -5, 5, 10])
+seg    = segment_obstacles(target.image)
+dep_t  = estimate_depth(target.image)
 
 results = []
-for ref in scene.references:
-    match   = match_views(ref.image, scene.target.image, scene.target.K,
-                          obstacle_mask=seg.combined_mask)
-    depth_r = estimate_depth(ref.image)
-    result  = transfer_pixels(scene.target.image, ref.image,
-                               seg.combined_mask, match.R, scene.target.K, depth_r)
-    results.append(result)
+for ref in refs:
+    pose  = estimate_pose(ref, target, obstacle_mask=seg.combined_mask)   # R, t (GPS scale)
+    dep_r = estimate_depth(ref.image)                                     # metric (D15)
+    results.append(transfer_pixels_v2(target.image, ref.image, seg.combined_mask,
+                                      pose.R, pose.t, target.K, dep_r.depth, dep_t.depth))
 
-# Merge results (smallest delta first, skip already-filled pixels)
-merged = merge_transfer_results(results)
+merged = merge_transfer_results_first_win(results)    # order: shortest baseline first
 final  = inpaint_residual(merged.output, merged.residual_mask)
 ```
 
+Interfaces above are indicative; exact signatures are fixed in Phase 6.
+
 **Evaluation metrics:**
 
-| Metric | Requires ground truth | Description |
+| Metric | Ground truth | Description |
 |---|---|---|
 | `coverage_rate` | No | Fraction of hole pixels filled by pixel_transfer |
-| `reprojection_error` | No | Mean px error from MatchResult |
-| `R_angular_error` | No | Angle between feature-based R and analytic R |
-| `SSIM` | Yes | Structural similarity vs clean reference image |
-| `PSNR` | Yes | Peak signal-to-noise ratio vs clean reference image |
+| `epipolar_error` | No | Mean px distance to epipolar line (inliers) |
+| `R_angular_error` | No | Angle between estimated R and analytic R |
+| `t_angular_error` | No | Angle between t̂ and GPS direction |
+| `SSIM` / `PSNR` | Yes | vs. an obstacle-free capture of the same place (e.g. other date) |
 
-**Quality warning thresholds:**
+**Quality thresholds:**
 
 | Check | Threshold | Action |
 |---|---|---|
-| `num_matches` | < 20 | Skip this reference frame |
-| `reprojection_error` | > 3.0 px | Print warning, still use |
-| `R_angular_error` | > 2° | Print warning, prefer analytic R |
-| `coverage_rate` | < 0.5 | Print warning (heavy reliance on inpainting) |
+| `num_matches` | < 20 | Skip this reference |
+| `epipolar_error` | > 3.0 px | Warn, still use |
+| `R_angular_error` | > 2° | Warn, use analytic R |
+| `t_angular_error` | > 15° (provisional) | Warn, use GPS direction |
+| `coverage_rate` | < 0.5 | Warn (heavy reliance on inpainting) |
 
 ---
 
-## Key technical decisions
+## Key technical decisions (summary — details in MILESTONE)
 
-**Why Essential Matrix instead of Homography for matching:**
-Street View frames share the same physical camera origin — adjacent headings
-differ only by rotation, not translation. Essential Matrix decomposition
-(`cv2.findEssentialMat` + `cv2.recoverPose`) correctly models pure rotation.
-Homography assumes a planar scene or pure rotation, but accumulates
-significant distortion for heading deltas beyond ~30°.
-
-**Why ZoeDepth over MiDaS:**
-MiDaS outputs relative inverse depth (unitless). Values are not comparable
-across frames without scale alignment, making cross-frame occlusion checks
-unreliable. ZoeDepth outputs metric depth in metres, comparable directly
-across frames.
-
-**Recommended heading delta range for reference frames:**
-20°–45°. Below 10°: the reference barely reveals new background behind the
-obstacle. Above 60°: feature matching quality drops, pixel transfer
-coverage falls, and the analytic R from `projection.py` should be used
-instead of the feature-based R.
-
-**Panorama ID caching strategy:**
-Google's `pano_id` can change when imagery is refreshed. The disk cache
-uses `(lat, lng, heading, pitch, fov, size)` as the primary key (MD5
-hashed to a filename), never `pano_id`. The actual lat/lng snapped by the
-API (returned in metadata) is stored in the cache JSON for reference.
+- **References from neighbouring positions** (D6): translation is required to see
+  behind an obstacle.
+- **Pose** (D7): Essential Matrix for R, t̂; GPS baseline for scale; analytic R and GPS
+  direction as validation.
+- **Homography vs Essential Matrix**: homography is exact for pure rotation; Essential
+  Matrix is for translation. The legacy claim about homography failing beyond 30° was
+  wrong.
+- **Forward warp with metric depth** (D8, D15): ZoeDepth required.
+- **Reference selection**: by baseline distance (provisional 5–15 m), not heading delta.
+- **Cache** (D1): key on request parameters, never `pano_id`; image request uses the
+  metadata `pano` id so image and metadata match.
+- **Inpainting** (D12): hard mask to LaMa, soft blend on our side.

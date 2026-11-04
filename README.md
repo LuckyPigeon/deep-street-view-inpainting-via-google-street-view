@@ -1,20 +1,23 @@
 # streetview_inpaint
 
-Removes obstacles (vehicles) from Google Street View images by leveraging
-background information visible in adjacent-angle frames, with AI inpainting
-as a fallback for residual holes.
+Removes obstacles (vehicles) from Google Street View images by using
+background visible from neighbouring panoramas along the street
+(different camera positions), with AI inpainting as a fallback for
+residual holes.
+
+Design and maths: `MILESTONE.md`. Phase plan and status: `Implementation_Plan.md`.
 
 ## Pipeline overview
 
 ```
-data_loader.py      — fetch frames from Street View API, cache to disk
-projection.py       — equirectangular ↔ perspective, K matrix, rotation matrix
-segmentation.py     — YOLOv8-seg obstacle masks
-matching.py         — LightGlue feature matching → rotation matrix R
-depth.py            — ZoeDepth metric depth estimation
-pixel_transfer.py   — warp reference pixels into target frame holes  ★ core
-inpainting.py       — LaMa inpainting for residual holes
-pipeline.py         — end-to-end orchestration + evaluation metrics
+src/data_loader.py      — fetch frames + metadata from Street View API, cache to disk
+src/projection.py       — K matrix, camera rotation, equirect ↔ perspective
+src/segmentation.py     — YOLOv8-seg obstacle masks
+src/matching.py         — SuperPoint + LightGlue → relative pose
+src/depth.py            — ZoeDepth metric depth estimation
+src/pixel_transfer.py   — warp reference pixels into target frame holes  ★ core
+src/inpainting.py       — LaMa inpainting for residual holes
+src/pipeline.py         — end-to-end orchestration + evaluation metrics
 ```
 
 ## Setup
@@ -29,8 +32,8 @@ pip install git+https://github.com/isl-org/ZoeDepth.git
 cp .env.example .env
 # Edit .env and fill in GOOGLE_MAPS_API_KEY
 
-# 3. Run
-python pipeline.py
+# 3. Run (from the repo root)
+python -m src.pipeline
 ```
 
 ## .env format
