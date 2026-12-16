@@ -67,6 +67,7 @@ main               正式（開發項目驗收完才由使用者合併）
 
 - Remote 在 GitHub（`github.com/LuckyPigeon/deep-street-view-inpainting-via-google-street-view`，private），用 **Pull Request（PR）**，CLI 用 `gh`。開 PR：`gh pr create --base p5-infra --head p5-infra-1 --title "..." --body-file report.md`。`gh` 不可用或未登入 → 推分支後在回報寫明，讓使用者手動開 PR。
 - 分支名稱用**連字號**，不用斜線（`p5-infra` 與 `p5-infra-1` 才能並存）。
+- 開發項目命名：`s<階段>-<主題>`（例 `s2-geometry`）；`p5-infra` 是舊名，等同階段 1。
 - 小項目分支從**開發項目分支**開，PR 目標是**開發項目分支**。開發項目的最後一個小項目另開 PR：開發項目分支 → `main`。
 - 合併順序：`p5-infra-1` → `p5-infra`，全部小項目合併後使用者在 `p5-infra` 驗收，再 `p5-infra` → `main`。
 - 開工前：

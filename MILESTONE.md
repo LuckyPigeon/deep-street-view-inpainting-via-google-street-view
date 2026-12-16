@@ -6,7 +6,7 @@
 > 2026-11-05 改版：加入決策紀錄（D1–D15）、修正座標約定（§2–§6）、
 > 更正 Essential Matrix vs Homography 的理由、新增多位置幾何（§8）。
 > 2026-12-16 改版：重排為階段 1–6（D16），核心開發前先做可行性驗證（§10）；D7、D8、D15 改為暫定。
-> 標「⚠ 程式尚未改」的段落代表規格已定、程式待階段 2 修正。
+> 2026-12-16 階段 2 完成：§3、§5、§6 的約定已在程式中修正（`tests/test_projection_geometry.py`）。
 
 ---
 
@@ -150,7 +150,7 @@ Street View 約定：heading 0 = North、90 = East（順時針）；pitch 正 = 
 
 ### 3. 旋轉矩陣 R_cam（相機 → 世界）（D10）
 
-**⚠ 程式尚未改**：目前 `build_rotation_matrix` 是 `Rx(pitch) · Ry(heading)`，數值檢查有三個錯誤：
+**✅ 已修正（階段 2，2026-12-16）**。舊版 `build_rotation_matrix` 是 `Rx(pitch) · Ry(heading)`，數值檢查有三個錯誤：
 
 | 測試 | 預期 | 目前實作 |
 |---|---|---|
@@ -219,7 +219,7 @@ Backward mapping 保證每個輸出像素恰好被填一次，`cv2.remap` 也是
 perspective 像素 (u, v)
   Step 1: d = normalize(K⁻¹ · [u, v, 1]ᵀ)      反投影至相機 ray
   Step 2: d_w = R_cam · d                         旋轉至世界座標（§3 修正版）
-  Step 3: lat = arcsin(Y),  lon = atan2(X, −Z)   world ray → 角度（⚠ 程式目前是 atan2(X, Z)）
+  Step 3: lat = arcsin(Y),  lon = atan2(X, −Z)   world ray → 角度（階段 2 已修正；舊版為 atan2(X, Z)）
   Step 4: u_eq = (lon/2π + 0.5) · W_eq            角度 → equirect 像素
           v_eq = (0.5 − lat/π) · H_eq
   → cv2.remap 從全景圖取色，填回 (u, v)
@@ -252,6 +252,7 @@ perspective 像素 (u, v)
 
 舊版 `atan2(X, Z)` 以 South 為 0，與 heading 差 180°，搭配舊 R_cam 剛好互相抵消一部分錯誤，
 所以只有中心點 round-trip 的 sanity check 會通過。
+階段 2 的方向測試在舊版約定上會有 16 個失敗（heading 朝向、pitch 作用軸、影像上下顛倒三類都抓得到），在新版全部通過。
 
 **為什麼用 atan2**：arctan(X/Z) 在 Z=0 時爆掉，且只有 (−π/2, π/2)，無法分象限。
 
@@ -297,6 +298,9 @@ t_rel = R_tᵀ · (C_r − C_t)              （ref 光心在 target 相機座�
 X_t   = R_rel · X_r + t_rel             （同一 3D 點在兩個相機座標系）
 E     = [t_rel]× · R_rel                 對極約束 x_tᵀ E x_r = 0（x 為正規化座標）
 ```
+
+程式（階段 2）：`relative_pose(...)` 與 `pose_from_metadata(ref, target)`，以 target 為原點，回傳 (R_rel, t_rel)，單位公尺。
+已驗證：100 個隨機 3D 點在兩相機座標下滿足 X_t = R·X_r + t（誤差 < 1e−9）；同一位置同朝向得到 R = I、t = 0；ref 在正前方 10 m 得到 t = (0, 0, 10)。
 
 - `cv2.findEssentialMat` + `cv2.recoverPose`（points1 = ref, points2 = target）回傳 R 與單位向量 t̂，與上式同方向約定。
 - 尺度：t = ‖C_r − C_t‖ · t̂（GPS 基線長度）。
@@ -442,7 +446,7 @@ H   = K · (R + t·nᵀ / d) · K⁻¹          （ref 像素 → target 像素�
 |---|---|---|---|
 | — | 舊 Phase 0–4（projection、segmentation、matching、depth、pixel_transfer v1、inpainting） | ✅ 已實作，部分假設錯誤（見各節） | — |
 | 1 | 基礎建設：P5-1 測試與 lint、P5-2 data_loader、P5-3 inpainting 修正、P5-4 測試與鎖版本 | 🚧 P5-1 已完成（PR #2 待合併） | Codex |
-| 2 | 幾何基礎修正：projection 約定、ENU、`pose_from_metadata` | 📝 規格中 | Claude |
+| 2 | 幾何基礎修正：projection 約定、ENU、`pose_from_metadata`、路面平面與 plane homography | 🟡 程式與測試完成（PR 待合併） | Claude |
 | 3 | 可行性驗證 spike（§10） | ⏳ 需要階段 1 的 P5-2 與階段 2 | Claude 主導、使用者判斷 |
 | 4 | 位姿精修（Essential Matrix + GPS 尺度） | ⏳ 視階段 3 結果 | Claude |
 | 5 | 像素轉移 v2（依 D19 選定的模型）、reference 障礙物排除 | ⏳ | Claude 核心、Codex 測試 |
@@ -463,5 +467,5 @@ H   = K · (R + t·nᵀ / d) · K⁻¹          （ref 像素 → target 像素�
 
 - 使用者：合併 PR #2（P5-1）與本次文件 PR。
 - Codex：`p5-infra` 先 `git merge origin/main`，再做 P5-2 → P5-3 → P5-4。
-- Claude（與 P5-2 平行）：階段 2 規格與程式（MILESTONE §3、§8.2、`pose_from_metadata`）。
+- Claude：階段 2 已完成（`s2-geometry`）；接著準備階段 3 spike 的抓資料腳本與評估程式。
 - P5-2 與階段 2 都完成後：使用者挑選地點、在本機抓資料 → 階段 3 spike。
