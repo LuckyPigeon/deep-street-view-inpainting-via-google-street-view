@@ -10,8 +10,9 @@ Metrics:
   reprojection_error — from MatchResult, indicates geometric alignment quality
 """
 
-import numpy as np
 from dataclasses import dataclass
+
+import numpy as np
 
 
 @dataclass

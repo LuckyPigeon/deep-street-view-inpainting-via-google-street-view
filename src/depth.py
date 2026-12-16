@@ -34,7 +34,6 @@ from __future__ import annotations
 import copy
 import logging
 from dataclasses import dataclass
-from typing import Optional
 
 import cv2
 import numpy as np
@@ -47,13 +46,14 @@ logger = logging.getLogger(__name__)
 # Output dataclass
 # ---------------------------------------------------------------------------
 
+
 @dataclass
 class DepthResult:
-    depth: np.ndarray   # (H, W) float32
-                        #   ZoeDepth: metric depth in metres (positive = forward)
-                        #   MiDaS:    relative inverse depth (unitless)
-    is_metric: bool     # True  → ZoeDepth metric metres
-                        # False → MiDaS relative inverse depth
+    depth: np.ndarray  # (H, W) float32
+    #   ZoeDepth: metric depth in metres (positive = forward)
+    #   MiDaS:    relative inverse depth (unitless)
+    is_metric: bool  # True  → ZoeDepth metric metres
+    # False → MiDaS relative inverse depth
     image_h: int
     image_w: int
 
@@ -62,11 +62,13 @@ class DepthResult:
 # Singleton depth model registry
 # ---------------------------------------------------------------------------
 
+
 class _DepthModelRegistry:
     """
     Lazily loads and caches depth models (ZoeDepth / MiDaS).
     Keys are model type strings: "zoedepth" or "midas".
     """
+
     _cache: dict = {}
 
     @classmethod
@@ -74,8 +76,8 @@ class _DepthModelRegistry:
         if "zoedepth" not in cls._cache:
             try:
                 import torch
-                from zoedepth.models.builder import build_model       # type: ignore
-                from zoedepth.utils.config import get_config          # type: ignore
+                from zoedepth.models.builder import build_model  # type: ignore
+                from zoedepth.utils.config import get_config  # type: ignore
             except ImportError as exc:
                 raise ImportError(
                     "ZoeDepth is required for metric depth estimation.\n"
@@ -83,7 +85,7 @@ class _DepthModelRegistry:
                 ) from exc
 
             logger.info("[DepthRegistry] Loading ZoeDepth (ZoeD_N) …")
-            conf  = get_config("zoedepth", "infer")
+            conf = get_config("zoedepth", "infer")
             model = build_model(conf)
             model.eval()
             if torch.cuda.is_available():
@@ -100,22 +102,17 @@ class _DepthModelRegistry:
                 import timm  # noqa: F401 — confirms timm is installed
             except ImportError as exc:
                 raise ImportError(
-                    "timm is required for MiDaS.\n"
-                    "Install with: pip install timm"
+                    "timm is required for MiDaS.\nInstall with: pip install timm"
                 ) from exc
 
             logger.info("[DepthRegistry] Loading MiDaS (DPT_Large) …")
-            model = torch.hub.load(
-                "intel-isl/MiDaS", "DPT_Large", pretrained=True, verbose=False
-            )
+            model = torch.hub.load("intel-isl/MiDaS", "DPT_Large", pretrained=True, verbose=False)
             model.eval()
             if torch.cuda.is_available():
                 model = model.cuda()
 
             # Store transform alongside model for convenience
-            transforms = torch.hub.load(
-                "intel-isl/MiDaS", "transforms", verbose=False
-            )
+            transforms = torch.hub.load("intel-isl/MiDaS", "transforms", verbose=False)
             cls._cache["midas"] = (model, transforms.dpt_transform)
             logger.info("[DepthRegistry] MiDaS loaded.")
 
@@ -129,6 +126,7 @@ class _DepthModelRegistry:
 # ---------------------------------------------------------------------------
 # Internal inference helpers
 # ---------------------------------------------------------------------------
+
 
 def _run_zoedepth(image_bgr: np.ndarray) -> np.ndarray:
     """
@@ -144,14 +142,14 @@ def _run_zoedepth(image_bgr: np.ndarray) -> np.ndarray:
     """
     import PIL.Image  # type: ignore
 
-    model  = _DepthModelRegistry.get_zoedepth()
+    model = _DepthModelRegistry.get_zoedepth()
     device = next(model.parameters()).device
 
     # ZoeDepth expects a PIL RGB image
     rgb_pil = PIL.Image.fromarray(cv2.cvtColor(image_bgr, cv2.COLOR_BGR2RGB))
 
     with torch.no_grad():
-        depth_tensor = model.infer_pil(rgb_pil)   # returns (H, W) tensor or ndarray
+        depth_tensor = model.infer_pil(rgb_pil)  # returns (H, W) tensor or ndarray
 
     if isinstance(depth_tensor, torch.Tensor):
         depth = depth_tensor.squeeze().cpu().numpy()
@@ -175,12 +173,14 @@ def _run_midas(image_bgr: np.ndarray) -> np.ndarray:
 
     # MiDaS transform expects RGB uint8 numpy array
     rgb = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2RGB)
-    input_tensor = transform(rgb).to(device)     # (1, 3, H', W')
+    input_tensor = transform(rgb).to(device)  # (1, 3, H', W')
 
     with torch.no_grad():
-        prediction = model(input_tensor)         # (1, H', W') or (H', W')
+        prediction = model(input_tensor)  # (1, H', W') or (H', W')
         prediction = torch.nn.functional.interpolate(
-            prediction.unsqueeze(1) if prediction.ndim == 3 else prediction.unsqueeze(0).unsqueeze(0),
+            prediction.unsqueeze(1)
+            if prediction.ndim == 3
+            else prediction.unsqueeze(0).unsqueeze(0),
             size=(H, W),
             mode="bicubic",
             align_corners=False,
@@ -193,6 +193,7 @@ def _run_midas(image_bgr: np.ndarray) -> np.ndarray:
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
+
 
 def estimate_depth(
     image: np.ndarray,
@@ -224,13 +225,9 @@ def estimate_depth(
         If both ZoeDepth and MiDaS fail to load.
     """
     if image.ndim != 3 or image.shape[2] != 3:
-        raise ValueError(
-            f"Expected BGR image (H, W, 3), got shape {image.shape}."
-        )
+        raise ValueError(f"Expected BGR image (H, W, 3), got shape {image.shape}.")
     if image.dtype != np.uint8:
-        raise ValueError(
-            f"Expected uint8 image, got dtype {image.dtype}."
-        )
+        raise ValueError(f"Expected uint8 image, got dtype {image.dtype}.")
 
     H, W = image.shape[:2]
 
@@ -240,12 +237,13 @@ def estimate_depth(
             # Boundary check: ZoeDepth should return positive values; clamp negatives.
             depth_map = np.clip(depth_map, 0.0, None)
             is_metric = True
-            logger.debug("[estimate_depth] ZoeDepth inference complete. "
-                         "depth range [%.2f, %.2f] m", depth_map.min(), depth_map.max())
-        except (ImportError, Exception) as exc:
-            logger.warning(
-                "[estimate_depth] ZoeDepth failed (%s). Falling back to MiDaS.", exc
+            logger.debug(
+                "[estimate_depth] ZoeDepth inference complete. depth range [%.2f, %.2f] m",
+                depth_map.min(),
+                depth_map.max(),
             )
+        except (ImportError, Exception) as exc:
+            logger.warning("[estimate_depth] ZoeDepth failed (%s). Falling back to MiDaS.", exc)
             try:
                 depth_map = _run_midas(image)
                 is_metric = False
@@ -337,12 +335,11 @@ def scale_align(
         )
     if overlap_mask.shape != depth_ref.depth.shape:
         raise ValueError(
-            f"overlap_mask shape {overlap_mask.shape} != "
-            f"depth shape {depth_ref.depth.shape}."
+            f"overlap_mask shape {overlap_mask.shape} != depth shape {depth_ref.depth.shape}."
         )
 
     bool_mask = overlap_mask > 0
-    ref_vals    = depth_ref.depth[bool_mask].astype(np.float64)
+    ref_vals = depth_ref.depth[bool_mask].astype(np.float64)
     target_vals = depth_target.depth[bool_mask].astype(np.float64)
 
     # Exclude zero or negative ref depths to avoid division-by-zero
@@ -360,8 +357,7 @@ def scale_align(
     ratios = ratios[(ratios > 1e-3) & (ratios < 1e3)]
     if len(ratios) == 0:
         logger.warning(
-            "[scale_align] All ratio values are extreme outliers. "
-            "Returning depth_ref unchanged."
+            "[scale_align] All ratio values are extreme outliers. Returning depth_ref unchanged."
         )
         return copy.copy(depth_ref)
 
@@ -369,14 +365,15 @@ def scale_align(
 
     logger.debug(
         "[scale_align] Scale factor = %.4f (computed over %d overlap pixels).",
-        scale, int(valid.sum()),
+        scale,
+        int(valid.sum()),
     )
 
     aligned_depth = (depth_ref.depth.astype(np.float64) * scale).astype(np.float32)
 
     return DepthResult(
         depth=aligned_depth,
-        is_metric=False,   # still relative depth, just scale-aligned
+        is_metric=False,  # still relative depth, just scale-aligned
         image_h=depth_ref.image_h,
         image_w=depth_ref.image_w,
     )

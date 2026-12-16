@@ -32,13 +32,14 @@ Equirectangular layout:
 """
 
 import math
+
 import cv2
 import numpy as np
-
 
 # ─────────────────────────────────────────────
 # Camera intrinsics
 # ─────────────────────────────────────────────
+
 
 def build_camera_matrix(width: int, height: int, fov_deg: float) -> np.ndarray:
     """
@@ -60,41 +61,51 @@ def build_camera_matrix(width: int, height: int, fov_deg: float) -> np.ndarray:
     assert 0 < fov_deg <= 120, f"FOV must be in (0, 120], got {fov_deg}"
     assert width > 0 and height > 0, "Image dimensions must be positive"
 
-    f  = width / (2.0 * math.tan(math.radians(fov_deg) / 2.0))
-    cx = width  / 2.0
+    f = width / (2.0 * math.tan(math.radians(fov_deg) / 2.0))
+    cx = width / 2.0
     cy = height / 2.0
 
-    return np.array([
-        [f,  0,  cx],
-        [0,  f,  cy],
-        [0,  0,   1],
-    ], dtype=np.float64)
+    return np.array(
+        [
+            [f, 0, cx],
+            [0, f, cy],
+            [0, 0, 1],
+        ],
+        dtype=np.float64,
+    )
 
 
 # ─────────────────────────────────────────────
 # Rotation matrices
 # ─────────────────────────────────────────────
 
+
 def _Ry(theta_deg: float) -> np.ndarray:
     """Rotation about the Y-axis (heading). Right-hand convention."""
     t = math.radians(theta_deg)
     c, s = math.cos(t), math.sin(t)
-    return np.array([
-        [ c, 0, s],
-        [ 0, 1, 0],
-        [-s, 0, c],
-    ], dtype=np.float64)
+    return np.array(
+        [
+            [c, 0, s],
+            [0, 1, 0],
+            [-s, 0, c],
+        ],
+        dtype=np.float64,
+    )
 
 
 def _Rx(phi_deg: float) -> np.ndarray:
     """Rotation about the X-axis (pitch). Positive = tilt up."""
     p = math.radians(phi_deg)
     c, s = math.cos(p), math.sin(p)
-    return np.array([
-        [1,  0,  0],
-        [0,  c, -s],
-        [0,  s,  c],
-    ], dtype=np.float64)
+    return np.array(
+        [
+            [1, 0, 0],
+            [0, c, -s],
+            [0, s, c],
+        ],
+        dtype=np.float64,
+    )
 
 
 def build_rotation_matrix(heading_deg: float, pitch_deg: float) -> np.ndarray:
@@ -146,6 +157,7 @@ def rotation_matrix_between_views(
 # Equirectangular → Perspective
 # ─────────────────────────────────────────────
 
+
 def equirect_to_perspective(
     equirect_img: np.ndarray,
     heading_deg: float,
@@ -178,14 +190,14 @@ def equirect_to_perspective(
         (height, width, 3) BGR uint8 perspective crop
     """
     assert equirect_img is not None and equirect_img.size > 0, "Empty panorama"
-    assert equirect_img.ndim == 3 and equirect_img.shape[2] == 3, \
+    assert equirect_img.ndim == 3 and equirect_img.shape[2] == 3, (
         f"Expected (H, W, 3), got {equirect_img.shape}"
-    assert equirect_img.dtype == np.uint8, \
-        f"Expected uint8, got {equirect_img.dtype}"
+    )
+    assert equirect_img.dtype == np.uint8, f"Expected uint8, got {equirect_img.dtype}"
     assert 0 < fov_deg <= 120, f"FOV must be in (0, 120], got {fov_deg}"
 
     out_w, out_h = out_size
-    eq_h,  eq_w  = equirect_img.shape[:2]
+    eq_h, eq_w = equirect_img.shape[:2]
 
     # Output pixel grid: us and vs are each (out_h, out_w)
     us, vs = np.meshgrid(
@@ -194,35 +206,37 @@ def equirect_to_perspective(
     )
 
     # Step 1: back-project to unit rays in camera space
-    K     = build_camera_matrix(out_w, out_h, fov_deg)
+    K = build_camera_matrix(out_w, out_h, fov_deg)
     K_inv = np.linalg.inv(K)
 
-    ones  = np.ones_like(us.ravel())
+    ones = np.ones_like(us.ravel())
     pts_h = np.stack([us.ravel(), vs.ravel(), ones], axis=0)  # (3, N)
 
     rays_cam = K_inv @ pts_h
     rays_cam /= np.linalg.norm(rays_cam, axis=0, keepdims=True)
 
     # Step 2: rotate to world space
-    R_cam      = build_rotation_matrix(heading_deg, pitch_deg)
-    rays_world = R_cam @ rays_cam    # (3, N)
+    R_cam = build_rotation_matrix(heading_deg, pitch_deg)
+    rays_world = R_cam @ rays_cam  # (3, N)
 
     X, Y, Z = rays_world[0], rays_world[1], rays_world[2]
 
     # Step 3: world ray → lat/lon
-    lat = np.arcsin(np.clip(Y, -1.0, 1.0))   # [-π/2, π/2]
-    lon = np.arctan2(X, Z)                    # [-π,   π]
+    lat = np.arcsin(np.clip(Y, -1.0, 1.0))  # [-π/2, π/2]
+    lon = np.arctan2(X, Z)  # [-π,   π]
 
     # Step 4: lat/lon → equirectangular pixel coords
     map_x = ((lon / (2.0 * np.pi)) + 0.5) * eq_w
-    map_y = (0.5 - lat / np.pi)            * eq_h
+    map_y = (0.5 - lat / np.pi) * eq_h
 
     map_x = map_x.astype(np.float32).reshape(out_h, out_w)
     map_y = np.clip(map_y, 0.0, eq_h - 1.0).astype(np.float32).reshape(out_h, out_w)
 
     # Sample with bilinear interpolation; BORDER_WRAP handles lon wraparound
     return cv2.remap(
-        equirect_img, map_x, map_y,
+        equirect_img,
+        map_x,
+        map_y,
         interpolation=cv2.INTER_LINEAR,
         borderMode=cv2.BORDER_WRAP,
     )
@@ -231,6 +245,7 @@ def equirect_to_perspective(
 # ─────────────────────────────────────────────
 # Perspective coords → Equirectangular coords
 # ─────────────────────────────────────────────
+
 
 def perspective_to_equirect_coords(
     pts_2d: np.ndarray,
@@ -259,28 +274,27 @@ def perspective_to_equirect_coords(
     Returns:
         eq_coords: (N, 2) float32 — [u_eq, v_eq] in panorama pixel space
     """
-    assert pts_2d.ndim == 2 and pts_2d.shape[1] == 2, \
-        f"Expected (N, 2), got {pts_2d.shape}"
+    assert pts_2d.ndim == 2 and pts_2d.shape[1] == 2, f"Expected (N, 2), got {pts_2d.shape}"
     assert np.all(pts_2d >= 0), "Negative pixel coordinates in pts_2d"
 
     out_w, out_h = out_size
-    eq_w,  eq_h  = equirect_size
+    eq_w, eq_h = equirect_size
 
-    K     = build_camera_matrix(out_w, out_h, fov_deg)
+    K = build_camera_matrix(out_w, out_h, fov_deg)
     K_inv = np.linalg.inv(K)
     R_cam = build_rotation_matrix(heading_deg, pitch_deg)
 
-    ones  = np.ones((len(pts_2d), 1), dtype=np.float64)
+    ones = np.ones((len(pts_2d), 1), dtype=np.float64)
     pts_h = np.hstack([pts_2d.astype(np.float64), ones]).T  # (3, N)
 
-    rays_cam   = K_inv @ pts_h
-    rays_cam  /= np.linalg.norm(rays_cam, axis=0, keepdims=True)
+    rays_cam = K_inv @ pts_h
+    rays_cam /= np.linalg.norm(rays_cam, axis=0, keepdims=True)
     rays_world = R_cam @ rays_cam
 
     X, Y, Z = rays_world[0], rays_world[1], rays_world[2]
 
-    lat  = np.arcsin(np.clip(Y, -1.0, 1.0))
-    lon  = np.arctan2(X, Z)
+    lat = np.arcsin(np.clip(Y, -1.0, 1.0))
+    lon = np.arctan2(X, Z)
 
     u_eq = ((lon / (2.0 * np.pi)) + 0.5) * eq_w
     v_eq = np.clip((0.5 - lat / np.pi) * eq_h, 0.0, eq_h - 1.0)
@@ -295,7 +309,7 @@ def perspective_to_equirect_coords(
 if __name__ == "__main__":
     print("=== Sanity checks for projection.py ===\n")
 
-    eq_w, eq_h   = 4096, 2048
+    eq_w, eq_h = 4096, 2048
     out_w, out_h = 640, 640
     heading, pitch, fov = 90.0, 0.0, 90.0
 
@@ -305,7 +319,10 @@ if __name__ == "__main__":
     cx, cy = out_w / 2.0, out_h / 2.0
     pts = np.array([[cx, cy]], dtype=np.float32)
     eq_coords = perspective_to_equirect_coords(
-        pts, heading, pitch, fov,
+        pts,
+        heading,
+        pitch,
+        fov,
         out_size=(out_w, out_h),
         equirect_size=(eq_w, eq_h),
     )
@@ -317,12 +334,12 @@ if __name__ == "__main__":
     # Check 2: R orthogonality and determinant
     R = rotation_matrix_between_views(0.0, 0.0, 30.0, 0.0)
     orth_err = float(np.max(np.abs(R.T @ R - np.eye(3))))
-    det_err  = abs(float(np.linalg.det(R)) - 1.0)
+    det_err = abs(float(np.linalg.det(R)) - 1.0)
     status = "PASS" if orth_err < 1e-10 and det_err < 1e-10 else "FAIL"
     print(f"[{status}] Rotation matrix validity  orth_err={orth_err:.2e}  det_err={det_err:.2e}")
 
     # Check 3: same heading/pitch → identity
-    R_id   = rotation_matrix_between_views(45.0, 5.0, 45.0, 5.0)
+    R_id = rotation_matrix_between_views(45.0, 5.0, 45.0, 5.0)
     id_err = float(np.max(np.abs(R_id - np.eye(3))))
     status = "PASS" if id_err < 1e-10 else "FAIL"
     print(f"[{status}] Identity (same view)       err={id_err:.2e}")

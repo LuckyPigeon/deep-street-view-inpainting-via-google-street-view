@@ -29,13 +29,11 @@ Consumed by:
 from __future__ import annotations
 
 import logging
-import os
 import shutil
 import subprocess
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
 
 import cv2
 import numpy as np
@@ -47,15 +45,17 @@ logger = logging.getLogger(__name__)
 # Output dataclass
 # ---------------------------------------------------------------------------
 
+
 @dataclass
 class InpaintResult:
-    output: np.ndarray   # (H, W, 3) BGR — fully inpainted image
-    method: str          # "lama" | "lama_python" | "cv2_telea"
+    output: np.ndarray  # (H, W, 3) BGR — fully inpainted image
+    method: str  # "lama" | "lama_python" | "cv2_telea"
 
 
 # ---------------------------------------------------------------------------
 # Internal helpers
 # ---------------------------------------------------------------------------
+
 
 def _feather_mask(mask: np.ndarray, feather_px: int) -> np.ndarray:
     """
@@ -157,13 +157,13 @@ def _run_lama_subprocess(
 
     # --- Write temp files ---
     tmp_root = Path(tempfile.mkdtemp(prefix="lama_inpaint_"))
-    tmp_in   = tmp_root / "input"
-    tmp_out  = tmp_root / "output"
+    tmp_in = tmp_root / "input"
+    tmp_out = tmp_root / "output"
     tmp_in.mkdir()
     tmp_out.mkdir()
 
     stem = "frame"
-    img_path  = tmp_in / f"{stem}.png"
+    img_path = tmp_in / f"{stem}.png"
     mask_path = tmp_in / f"{stem}_mask.png"
 
     try:
@@ -171,13 +171,14 @@ def _run_lama_subprocess(
         # Invert if the checkpoint uses the opposite convention.
         mask_to_write = (255 - mask) if invert_mask else mask
 
-        cv2.imwrite(str(img_path),  image_bgr)
+        cv2.imwrite(str(img_path), image_bgr)
         cv2.imwrite(str(mask_path), mask_to_write)
 
         # --- Build subprocess command ---
         predict_script = lama_repo / "predict.py"
         cmd = [
-            "python", str(predict_script),
+            "python",
+            str(predict_script),
             f"model.path={checkpoint_path}",
             f"indir={tmp_in}",
             f"outdir={tmp_out}",
@@ -218,14 +219,13 @@ def _run_lama_subprocess(
             output_path = candidates[0]
             logger.warning(
                 "[_run_lama_subprocess] Expected %s but found %s; using it.",
-                tmp_out / f"{stem}.png", output_path,
+                tmp_out / f"{stem}.png",
+                output_path,
             )
 
         output_bgr = cv2.imread(str(output_path))
         if output_bgr is None:
-            raise RuntimeError(
-                f"cv2.imread failed to read LaMa output: {output_path}"
-            )
+            raise RuntimeError(f"cv2.imread failed to read LaMa output: {output_path}")
 
         return output_bgr
 
@@ -288,6 +288,7 @@ def _run_lama_python_stub(
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
+
 
 def inpaint_residual(
     image: np.ndarray,
@@ -356,28 +357,20 @@ def inpaint_residual(
     """
     # --- Input validation ---
     if image.ndim != 3 or image.shape[2] != 3:
-        raise ValueError(
-            f"image must be (H, W, 3) BGR, got shape {image.shape}."
-        )
+        raise ValueError(f"image must be (H, W, 3) BGR, got shape {image.shape}.")
     if image.dtype != np.uint8:
-        raise ValueError(
-            f"image must be uint8, got dtype {image.dtype}."
-        )
+        raise ValueError(f"image must be uint8, got dtype {image.dtype}.")
     if residual_mask.shape != image.shape[:2]:
         raise ValueError(
             f"residual_mask shape {residual_mask.shape} must match "
             f"image spatial dims {image.shape[:2]}."
         )
     if residual_mask.dtype != np.uint8:
-        raise ValueError(
-            f"residual_mask must be uint8, got dtype {residual_mask.dtype}."
-        )
+        raise ValueError(f"residual_mask must be uint8, got dtype {residual_mask.dtype}.")
 
     valid_methods = {"lama", "lama_python", "cv2_telea"}
     if method not in valid_methods:
-        raise ValueError(
-            f"Unknown method '{method}'. Valid options: {valid_methods}."
-        )
+        raise ValueError(f"Unknown method '{method}'. Valid options: {valid_methods}.")
 
     H, W = image.shape[:2]
     num_residual = int((residual_mask > 0).sum())
@@ -389,7 +382,9 @@ def inpaint_residual(
 
     logger.info(
         "[inpaint_residual] method=%s  residual_pixels=%d  feather_px=%d",
-        method, num_residual, feather_px,
+        method,
+        num_residual,
+        feather_px,
     )
 
     # --- Dispatch ---

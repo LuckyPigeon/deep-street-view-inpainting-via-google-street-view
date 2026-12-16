@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Optional
 
 import cv2
 import numpy as np
@@ -28,12 +27,13 @@ logger = logging.getLogger(__name__)
 # Output dataclass
 # ---------------------------------------------------------------------------
 
+
 @dataclass
 class SegmentationResult:
-    masks: np.ndarray           # (N, H, W) float32 — one mask per instance
-    bboxes: np.ndarray          # (N, 4) float32 — [x1, y1, x2, y2]
-    classes: np.ndarray         # (N,)  int — class IDs (2=car, 5=bus)
-    combined_mask: np.ndarray   # (H, W) uint8 — union mask, values 0 or 255
+    masks: np.ndarray  # (N, H, W) float32 — one mask per instance
+    bboxes: np.ndarray  # (N, 4) float32 — [x1, y1, x2, y2]
+    classes: np.ndarray  # (N,)  int — class IDs (2=car, 5=bus)
+    combined_mask: np.ndarray  # (H, W) uint8 — union mask, values 0 or 255
     image_h: int
     image_w: int
 
@@ -46,6 +46,7 @@ class SegmentationResult:
 # Singleton model registry
 # ---------------------------------------------------------------------------
 
+
 class ModelRegistry:
     """
     Lazily loads and caches YOLO models by model_path.
@@ -54,6 +55,7 @@ class ModelRegistry:
     instance directly. This avoids the ~1-2 s overhead of repeated disk I/O
     and GPU memory allocation when segment_obstacles() is called in a loop.
     """
+
     _cache: dict = {}
 
     @classmethod
@@ -92,6 +94,7 @@ class ModelRegistry:
 # Internal helpers
 # ---------------------------------------------------------------------------
 
+
 def _make_dilation_kernel(radius: int) -> np.ndarray:
     """
     Build a circular morphological kernel of the given pixel radius.
@@ -119,6 +122,7 @@ def _build_empty_result(H: int, W: int) -> SegmentationResult:
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
+
 
 def segment_obstacles(
     image: np.ndarray,
@@ -159,9 +163,7 @@ def segment_obstacles(
     """
     # --- Input validation ---
     if image.ndim != 3 or image.shape[2] != 3:
-        raise ValueError(
-            f"Expected BGR image with shape (H, W, 3), got shape {image.shape}."
-        )
+        raise ValueError(f"Expected BGR image with shape (H, W, 3), got shape {image.shape}.")
     if image.dtype != np.uint8:
         raise ValueError(
             f"Expected uint8 image, got dtype {image.dtype}. "
@@ -186,19 +188,16 @@ def segment_obstacles(
     # result.boxes.cls  : (N_all,) float tensor on device
     # result.boxes.xyxy : (N_all, 4) float tensor
     # result.masks.data : (N_all, mask_H, mask_W) float tensor
-    detected_classes = result.boxes.cls.cpu().numpy().astype(int)   # (N_all,)
-    keep_indices = [
-        i for i, cls_id in enumerate(detected_classes)
-        if cls_id in target_class_set
-    ]
+    detected_classes = result.boxes.cls.cpu().numpy().astype(int)  # (N_all,)
+    keep_indices = [i for i, cls_id in enumerate(detected_classes) if cls_id in target_class_set]
 
     if not keep_indices:
         logger.debug("[segment_obstacles] No vehicle-class detections.")
         return _build_empty_result(H, W)
 
     # --- Extract bboxes and classes for kept instances ---
-    kept_classes = detected_classes[keep_indices]                        # (N,)
-    kept_bboxes  = result.boxes.xyxy.cpu().numpy()[keep_indices]         # (N, 4)
+    kept_classes = detected_classes[keep_indices]  # (N,)
+    kept_bboxes = result.boxes.xyxy.cpu().numpy()[keep_indices]  # (N, 4)
 
     # Boundary check: clamp bboxes to image dimensions
     kept_bboxes[:, [0, 2]] = np.clip(kept_bboxes[:, [0, 2]], 0, W)
@@ -208,31 +207,30 @@ def segment_obstacles(
     # YOLOv8 outputs masks at a reduced resolution (typically 160×160).
     # We resize each mask to (H, W) using bilinear interpolation so that
     # mask coordinates align exactly with the input image pixel grid.
-    raw_masks = result.masks.data.cpu().numpy()[keep_indices]    # (N, mH, mW)
+    raw_masks = result.masks.data.cpu().numpy()[keep_indices]  # (N, mH, mW)
     N = len(keep_indices)
     resized_masks = np.zeros((N, H, W), dtype=np.float32)
 
     for i in range(N):
         resized_masks[i] = cv2.resize(
             raw_masks[i],
-            (W, H),                      # cv2.resize takes (width, height)
+            (W, H),  # cv2.resize takes (width, height)
             interpolation=cv2.INTER_LINEAR,
         )
 
     # Threshold soft masks → binary (threshold at 0.5 matches ultralytics default)
-    binary_masks = (resized_masks > 0.5).astype(np.float32)    # (N, H, W)
+    binary_masks = (resized_masks > 0.5).astype(np.float32)  # (N, H, W)
 
     # --- Build combined mask with dilation ---
     # Union of all binary instance masks, then dilate to cover edge fringes.
-    union = np.any(binary_masks > 0, axis=0).astype(np.uint8) * 255   # (H, W)
+    union = np.any(binary_masks > 0, axis=0).astype(np.uint8) * 255  # (H, W)
 
     if dilation_px > 0:
         kernel = _make_dilation_kernel(dilation_px)
         union = cv2.dilate(union, kernel, iterations=1)
 
     logger.debug(
-        "[segment_obstacles] Detected %d vehicle(s). "
-        "Mask coverage: %.1f%%",
+        "[segment_obstacles] Detected %d vehicle(s). Mask coverage: %.1f%%",
         N,
         float(union.sum()) / (255 * H * W) * 100,
     )
