@@ -33,6 +33,7 @@ src/                    Python package（有 __init__.py）
 utils/                  格式轉換等工具
 tests/                  pytest
 handoff/                交接 prompt
+spike/                  階段 3 可行性驗證（Claude 主導；src/ 不得 import；spike/outputs/ 不進版控）
 ```
 
 Import 規則（D13）：
@@ -138,10 +139,12 @@ main               正式（開發項目驗收完才由使用者合併）
 
 - **Google Street View API**：
   - key 只從環境變數 `GOOGLE_MAPS_API_KEY` 讀（`python-dotenv`），缺少時 `raise RuntimeError`，訊息不得包含 key。
+  - **D17**：key 在 URL query，所以例外訊息、traceback、log 都不得出現請求 URL。不呼叫 `raise_for_status()`；錯誤訊息只用 endpoint 名稱、狀態碼、例外類別名稱組成；包裝 `requests` 例外一律 `raise ... from None`；不用 `str(exc)` / `repr(exc)` / `response.url`；不對 urllib3 開 DEBUG。
   - 先打 metadata endpoint（免費）確認 `status == "OK"` 再打影像 endpoint（付費）。
   - **測試一律 mock HTTP**（`unittest.mock` 或 `responses`），不得打真的 API。真 API 的整合測試標 `@pytest.mark.network`，預設不跑。
 - **Disk cache**：key = `(lat, lng, heading, pitch, fov, size)` 的 MD5，**永遠不以 `pano_id` 當主鍵**；cache 目錄預設 `.streetview_cache/`，要在 `.gitignore`。
 - **模型權重**（`.pt`、LaMa checkpoint）不 commit；路徑由參數或環境變數給。
+- **依賴鎖版本（D21）**：PyPI 套件用 `==`；git 安裝的套件鎖完整 commit hash；`torch.hub.load` 指定 `repo:tag`。新增依賴同樣要鎖，且列在回報。
 - **測試**：放 `tests/test_<module>.py`；需要 GPU 或模型權重的測試標 `@pytest.mark.model`，預設不跑。新測試一定要能被 `pytest` 預設指令收集到。
 - Python 常見陷阱：`cv2.resize` 參數是 `(W, H)`；`cv2.remap` 的 map 必須 `float32`；uint8 相加會溢位，先轉 `float64`；`np.where(mask)` 回 `(v, u)`。
 
