@@ -80,7 +80,7 @@ main               正式（開發項目驗收完才由使用者合併）
 ```
 - Remote：`github.com/LuckyPigeon/deep-street-view-inpainting-via-google-street-view`（private，2026-11-05 由 GitLab 搬來，GitLab 已刪除）。用 Pull Request（PR），CLI 為 `gh`。
 - 換行一律 LF（`.gitattributes`：`* text=auto eol=lf`）。
-- 名稱用連字號、不用斜線；開發項目名 `p<階段>-<主題>`，小項目加 `-<序號>`。
+- 名稱用連字號、不用斜線；開發項目名 `s<階段>-<主題>`（例 `s2-geometry`；`p5-infra` 為改階段制前的舊名，等同階段 1），小項目加 `-<序號>`。
 - 合併順序：小項目 → 開發項目 → `main`。PR 一律由使用者合併，Claude 與 Codex 都不 merge。
 - Claude 的文件改動：開 `docs-<主題>` 分支 → PR 到 `main`，由使用者合併（不直接 push `main`）。
 - 開發項目進行中 Claude 改了規格（已進 `main`）→ 下一個小項目 prompt 要求 Codex 先 `git merge origin/main` 進開發項目分支；不 rebase 已推送歷史。

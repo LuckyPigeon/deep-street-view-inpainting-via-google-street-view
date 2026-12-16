@@ -48,8 +48,8 @@ ref_i ──► pixel_transfer.py (v2, model chosen in Stage 3, D19) → Transfe
 | tests / lint         | P5-1 done (PR #2 awaiting merge)         | 1     |
 | data_loader.py       | stub → P5-2                              | 1     |
 | inpainting.py        | done; mask handling → P5-3               | 1     |
-| projection.py        | done; conventions wrong (D10)            | 2     |
-| pose_from_metadata   | new                                      | 2     |
+| projection.py        | conventions fixed (D10), PR pending      | 2     |
+| pose_from_metadata   | done, PR pending                         | 2     |
 | feasibility spike    | not started (`spike/`)                   | 3     |
 | matching.py          | done (pure-rotation); refine only if needed | 4  |
 | segmentation.py      | done; also applied to refs (D18)         | 5     |
@@ -225,7 +225,13 @@ method is now validated on real data (Stage 3) before the core algorithm is buil
 - P5-4 reduced: tests only for modules that stay (segmentation, depth `scale_align`),
   dependency pinning (D21), README status
 
-### Stage 2 — Geometry foundations (Claude; Codex writes tests)
+### Stage 2 — Geometry foundations (Claude) — done 2026-12-16, branch `s2-geometry`
+
+Claude wrote both the code and the tests (`tests/test_projection_geometry.py`, 93 cases);
+no Codex hand-off was needed. Added beyond the plan: `ground_plane_in_camera` and
+`plane_homography` (used by the Stage 3 spike). Input checks now raise `ValueError`
+instead of `assert`. No other module calls `build_rotation_matrix`, so nothing
+downstream changes.
 
 - Fix `projection.py` conventions (D10, MILESTONE §3, §6) with direction tests.
 - `latlng_to_local_xyz` (MILESTONE §8.2).
