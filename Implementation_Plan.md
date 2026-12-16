@@ -5,8 +5,9 @@ background visible from **neighbouring panoramas along the street**
 (different camera positions), with AI inpainting as a fallback for
 residual holes.
 
-> Source of truth for maths and decisions: `MILESTONE.md` (decision log D1–D15).
-> This file tracks phases, interfaces and status. Revised 2026-11-05.
+> Source of truth for maths and decisions: `MILESTONE.md` (decision log D1–D22).
+> This file tracks stages, interfaces and status. Revised 2026-12-16: the roadmap is
+> now **Stages 1–6** (D16). Legacy Phases 0–4 describe code that already exists.
 
 ---
 
@@ -32,9 +33,9 @@ StreetViewClient
 
 target ──► segmentation.py → SegmentationResult (hole mask)
        ──► depth.py        → target depth (background depth for occlusion test)
-ref_i  ──► depth.py        → metric ref depth (for forward warp)
-(ref_i, target) ──► matching.py → R, t̂     + GPS baseline (metadata) → t
-ref_i ──► pixel_transfer.py (v2) → TransferResult
+ref_i  ──► segmentation.py → ref obstacle mask (excluded from transfer, D18)
+(ref_i, target) ──► pose_from_metadata → R, t   (Stage 2; matching refine only if needed, D20)
+ref_i ──► pixel_transfer.py (v2, model chosen in Stage 3, D19) → TransferResult
                 └── merge → inpainting.py → final output
 ```
 
@@ -42,17 +43,19 @@ ref_i ──► pixel_transfer.py (v2) → TransferResult
 
 ## Implementation status
 
-| Module               | Status                         | Phase |
-|----------------------|--------------------------------|-------|
-| data_loader.py       | stub → P5-2                    | 0 / 5 |
-| projection.py        | done; conventions wrong (D10)  | 1 / 6 |
-| segmentation.py      | done                           | 2     |
-| matching.py          | done (pure-rotation assumption)| 2 / 6 |
-| depth.py             | done                           | 2     |
-| pixel_transfer.py    | done (v1, pure rotation)       | 3 / 6 |
-| inpainting.py        | done; mask handling → P5-3     | 4 / 5 |
-| tests / lint         | none → P5-1, P5-4              | 5     |
-| pipeline.py          | stub                           | 7     |
+| Module / work        | Status                                   | Stage |
+|----------------------|------------------------------------------|-------|
+| tests / lint         | P5-1 done (PR #2 awaiting merge)         | 1     |
+| data_loader.py       | stub → P5-2                              | 1     |
+| inpainting.py        | done; mask handling → P5-3               | 1     |
+| projection.py        | done; conventions wrong (D10)            | 2     |
+| pose_from_metadata   | new                                      | 2     |
+| feasibility spike    | not started (`spike/`)                   | 3     |
+| matching.py          | done (pure-rotation); refine only if needed | 4  |
+| segmentation.py      | done; also applied to refs (D18)         | 5     |
+| depth.py             | done; model choice revisited (D19)       | 3 / 5 |
+| pixel_transfer.py    | v1 done (pure rotation); v2 → Stage 5    | 5     |
+| pipeline.py          | stub                                     | 6     |
 
 ---
 
@@ -70,7 +73,7 @@ Known issues (fixed in P5-1):
 
 ---
 
-### Phase 1 — `projection.py` (done; conventions to be fixed in Phase 6-1)
+### Phase 1 — `projection.py` (done; conventions to be fixed in Stage 2)
 
 `build_camera_matrix(width, height, fov_deg) → K`
 `f = W / (2 · tan(fov/2))`, `cx = W/2`, `cy = H/2`. Correct.
@@ -93,7 +96,7 @@ perspective crops). The old note "used by pixel_transfer to look up the referenc
 panorama" is wrong: references are perspective frames.
 
 **Sanity checks**: the existing four pass but none tests direction. Direction cases are
-added in Phase 6-1 (heading 0/90/180/270, pitch ±30, turning right moves content left,
+added in Stage 2 (heading 0/90/180/270, pitch ±30, turning right moves content left,
 v increases downward).
 
 ---
@@ -128,7 +131,8 @@ pose estimation.
   returns `R` and unit `t̂`; scale comes from the GPS baseline (D7).
 
 Current code uses `findEssentialMat` + `recoverPose` and **discards t**; it also
-assumes pure rotation in `_compute_reprojection_error`. Phase 6-2 adds:
+assumes pure rotation in `_compute_reprojection_error`. Stage 4 (only if Stage 3 shows
+metadata poses are not accurate enough, D20) adds:
 - `estimate_pose(...) → (R, t_unit, inlier_mask)`
 - reprojection error replaced by Sampson / point-to-epipolar-line distance
 - pure-rotation detection (small baseline / parallax) → fall back to analytic R
@@ -144,7 +148,7 @@ kpts_target:         (N, 2) float32
 inlier_mask:         (N,)   bool
 num_matches:         int
 reprojection_error:  float  (px)
-t_unit:              (3,)   float64  — added in Phase 6-2
+t_unit:              (3,)   float64  — added in Stage 4 (if needed)
 ```
 
 #### `depth.py`
@@ -207,68 +211,80 @@ method:  "lama" | "lama_python" | "cv2_telea"
 
 ---
 
-### Phase 5 — Infrastructure, data_loader, inpainting fixes (in progress, Codex)
+## Roadmap — Stages 1–6 (D16, revised 2026-12-16)
 
-Handoff: `handoff/2026-11-03_p5_infra.md`. Branch `p5-infra`.
-- P5-1 pytest + ruff, `.gitignore` / `.env.example` fix, port projection sanity checks
-- P5-2 `data_loader.py` (metadata-first, disk cache, retries, `fetch_neighbor_frames`)
-- P5-3 `inpainting.py` fixes per D12
-- P5-4 model-free unit tests for existing modules, README status, wrap-up PR
+The old Phase 5–7 plan assumed the geometry was settled. Several core assumptions
+turned out wrong (pure rotation, projection conventions, feathered LaMa mask), so the
+method is now validated on real data (Stage 3) before the core algorithm is built.
 
----
+### Stage 1 — Infrastructure (Codex) — `handoff/2026-11-03_p5_infra.md`
 
-### Phase 6 — Multi-position geometry (Claude, spec in MILESTONE §8)
+- P5-1 pytest + ruff, `.gitignore`, `.env.example` — **done, PR #2**
+- P5-2 `data_loader.py`, incl. API-key redaction in errors / logs (D17)
+- P5-3 `inpainting.py` mask fixes (D12)
+- P5-4 reduced: tests only for modules that stay (segmentation, depth `scale_align`),
+  dependency pinning (D21), README status
 
-- 6-1 `projection.py`: fix conventions (D10), add `latlng_to_local_xyz`, direction tests
-- 6-2 `matching.py`: `estimate_pose` with translation, epipolar error, GPS scale (D7)
-- 6-3 `pixel_transfer.py` v2: forward warp with metric ref depth, z-buffer,
-  crack handling, occlusion rule (D8, D15)
+### Stage 2 — Geometry foundations (Claude; Codex writes tests)
 
-Each sub-phase delivers formulas + numerically verified test cases; Claude writes the
-core function or a precise spec, Codex writes the tests.
+- Fix `projection.py` conventions (D10, MILESTONE §3, §6) with direction tests.
+- `latlng_to_local_xyz` (MILESTONE §8.2).
+- `pose_from_metadata(ref_frame, target_frame) → (R, t)`: R from heading / pitch,
+  t from GPS (D20). No feature matching.
 
----
+### Stage 3 — Feasibility spike (Claude leads, user decides) — MILESTONE §10
 
-### Phase 7 — `pipeline.py` and evaluation
+- 5–10 user-chosen locations, two orientations each, refs at ±5 / ±10 / ±15 m.
+- Compare: LaMa-only baseline vs plane-induced homography (road + facade) vs depth
+  forward warp; all with ref obstacle exclusion (D18).
+- Synthetic-hole evaluation (PSNR / SSIM inside hole + 8 px ring).
+- Check metadata pose accuracy (median point-to-epipolar-line distance).
+- Output: `spike/REPORT.md` with go / no-go, chosen geometry model, baseline range.
+- Code in `spike/`, never imported by `src/`; images in `spike/outputs/` (ignored) (D22).
+- Data is fetched by the user locally (API key stays with the user).
+
+### Stage 4 — Pose refinement (Claude) — only if Stage 3 requires it
+
+Essential Matrix → R, t̂; GPS baseline for scale; epipolar error; fallback to
+metadata pose (MILESTONE §8.3).
+
+### Stage 5 — Pixel transfer v2 (Claude core; Codex tests)
+
+- Geometry model chosen in Stage 3 (D19).
+- Ref obstacle exclusion (D18), occlusion rule, crack handling, multi-ref merge
+  ordered by baseline, residual mask for inpainting.
+
+### Stage 6 — Pipeline and evaluation (Codex; Claude defines metrics)
+
+- `pipeline.py` end-to-end, CLI, batch over locations.
+- Promote the Stage 3 synthetic-hole evaluation into a benchmark with per-location
+  reports.
+
+Indicative flow:
 
 ```python
 target = client.fetch_frame(lat, lng, heading)
 refs   = client.fetch_neighbor_frames(lat, lng, heading, offsets_m=[-10, -5, 5, 10])
-seg    = segment_obstacles(target.image)
-dep_t  = estimate_depth(target.image)
+seg_t  = segment_obstacles(target.image)
 
 results = []
-for ref in refs:
-    pose  = estimate_pose(ref, target, obstacle_mask=seg.combined_mask)   # R, t (GPS scale)
-    dep_r = estimate_depth(ref.image)                                     # metric (D15)
-    results.append(transfer_pixels_v2(target.image, ref.image, seg.combined_mask,
-                                      pose.R, pose.t, target.K, dep_r.depth, dep_t.depth))
+for ref in sorted(refs, key=baseline_to(target)):
+    R, t  = pose_from_metadata(ref, target)                 # Stage 2 (refined in Stage 4 if needed)
+    seg_r = segment_obstacles(ref.image)                    # D18
+    results.append(transfer_v2(target, ref, seg_t.combined_mask, seg_r.combined_mask, R, t))
 
-merged = merge_transfer_results_first_win(results)    # order: shortest baseline first
+merged = merge_transfer_results_first_win(results)
 final  = inpaint_residual(merged.output, merged.residual_mask)
 ```
 
-Interfaces above are indicative; exact signatures are fixed in Phase 6.
-
-**Evaluation metrics:**
+**Evaluation metrics (Stage 3 / 6):**
 
 | Metric | Ground truth | Description |
 |---|---|---|
-| `coverage_rate` | No | Fraction of hole pixels filled by pixel_transfer |
-| `epipolar_error` | No | Mean px distance to epipolar line (inliers) |
-| `R_angular_error` | No | Angle between estimated R and analytic R |
-| `t_angular_error` | No | Angle between t̂ and GPS direction |
-| `SSIM` / `PSNR` | Yes | vs. an obstacle-free capture of the same place (e.g. other date) |
-
-**Quality thresholds:**
-
-| Check | Threshold | Action |
-|---|---|---|
-| `num_matches` | < 20 | Skip this reference |
-| `epipolar_error` | > 3.0 px | Warn, still use |
-| `R_angular_error` | > 2° | Warn, use analytic R |
-| `t_angular_error` | > 15° (provisional) | Warn, use GPS direction |
-| `coverage_rate` | < 0.5 | Warn (heavy reliance on inpainting) |
+| `coverage_rate` | No | Fraction of hole pixels filled by pixel transfer |
+| `epipolar_error` | No | Median px distance to epipolar line under the pose used |
+| `psnr_hole`, `ssim_hole` | Yes (synthetic holes) | Inside hole + 8 px ring vs original |
+| `gain_vs_lama` | Yes (synthetic holes) | PSNR difference against LaMa-only baseline |
 
 ---
 
@@ -276,12 +292,16 @@ Interfaces above are indicative; exact signatures are fixed in Phase 6.
 
 - **References from neighbouring positions** (D6): translation is required to see
   behind an obstacle.
-- **Pose** (D7): Essential Matrix for R, t̂; GPS baseline for scale; analytic R and GPS
-  direction as validation.
+- **Pose** (D20): metadata first (heading / pitch → R, GPS → t); Essential Matrix
+  refinement (D7) only if Stage 3 shows it is needed.
 - **Homography vs Essential Matrix**: homography is exact for pure rotation; Essential
   Matrix is for translation. The legacy claim about homography failing beyond 30° was
   wrong.
-- **Forward warp with metric depth** (D8, D15): ZoeDepth required.
+- **Geometry model** (D19): plane-induced homography vs metric-depth forward warp,
+  decided by Stage 3. D8 / D15 are provisional.
+- **Ref obstacles** (D18): refs are segmented too; their obstacle pixels are never transferred.
+- **Secrets** (D17): the API key never appears in exceptions, tracebacks or logs.
+- **Dependencies** (D21): pinned versions / commits / hub tags.
 - **Reference selection**: by baseline distance (provisional 5–15 m), not heading delta.
 - **Cache** (D1): key on request parameters, never `pano_id`; image request uses the
   metadata `pano` id so image and metadata match.

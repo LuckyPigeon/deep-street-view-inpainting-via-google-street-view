@@ -5,7 +5,8 @@
 
 > 2026-11-05 改版：加入決策紀錄（D1–D15）、修正座標約定（§2–§6）、
 > 更正 Essential Matrix vs Homography 的理由、新增多位置幾何（§8）。
-> 標「⚠ 程式尚未改」的段落代表規格已定、程式待 Phase 6 修正。
+> 2026-12-16 改版：重排為階段 1–6（D16），核心開發前先做可行性驗證（§10）；D7、D8、D15 改為暫定。
+> 標「⚠ 程式尚未改」的段落代表規格已定、程式待階段 2 修正。
 
 ---
 
@@ -31,15 +32,22 @@
 | D4 | 2026-04 | 對外角度單位為度；影像 BGR uint8 (H, W, 3)；遮罩 uint8 0/255 | OpenCV 慣例 |
 | D5 | 2026-04 | Static API 影像最大邊 640；FOV ∈ (0, 120] | API 限制 |
 | D6 | 2026-11-03 | reference 來自街道前後相鄰的 pano（有平移 t）；同 pano 不同 heading 不再當主要 reference | §8.1 |
-| D7 | 2026-11-03 | 位姿：Essential Matrix 求 R 與 t 方向；t 尺度用相鄰 pano 的 GPS 距離（metadata snapped lat/lng → ENU 公尺）；ZoeDepth 微調尺度放 future_work | §8.3 |
-| D8 | 2026-11-03 | pixel transfer v2：ref → target 前向 warp，使用 ref 的公制深度 + z-buffer | §8.4 |
+| D7 | 2026-11-03 | **（暫定，D20 取代優先順序）** 位姿：Essential Matrix 求 R 與 t 方向；t 尺度用相鄰 pano 的 GPS 距離；ZoeDepth 微調尺度放 future_work | §8.3 |
+| D8 | 2026-11-03 | **（暫定，待階段 3，D19）** pixel transfer v2：ref → target 前向 warp，使用 ref 的公制深度 + z-buffer | §8.4 |
 | D9 | 2026-11-03 | 保留現有模組介面；純旋轉版本保留（改用 Homography / 解析 R，僅用於同 pano 補畫面外），v2 另加函式 | 不破壞已完成工作 |
 | D10 | 2026-11-03 | projection 座標約定修正：heading 0 = North、pitch 繞相機自身 x 軸、影像 v 向下 | §3 |
 | D11 | 2026-11-03 | 分支：`main` ← 開發項目（`p5-infra`）← 小項目（`p5-infra-1`），依序合併，PR 由使用者合併 | CLAUDE.md §6 |
 | D12 | 2026-11-05 | Inpainting：給 LaMa **硬遮罩**（可小幅 dilate），在本專案端用羽化 alpha 做軟混合；LaMa 腳本為 `bin/predict.py` | §9 |
 | D13 | 2026-11-05 | `src/` 為 Python package；模組間相對 import；從 repo 根目錄 `python -m src.<module>` 執行 | 目錄結構 |
 | D14 | 2026-11-05 | 平台為 GitHub（`github.com/LuckyPigeon/deep-street-view-inpainting-via-google-street-view`，private）：Pull Request、`gh`；GitLab repo 已刪除。換行統一 LF（`.gitattributes`） | 可用 GitHub connector 讓 Claude 直接推 docs 分支 |
-| D15 | 2026-11-05 | v2 前向 warp 只接受公制深度（ZoeDepth）；MiDaS 結果未經稀疏點尺度對齊前不得進 v2 | §8.4，MiDaS 為相對逆深度 |
+| D15 | 2026-11-05 | **（暫定，待階段 3，D19）** v2 前向 warp 只接受公制深度；MiDaS 結果未經稀疏點尺度對齊前不得進 v2 | §8.4，MiDaS 為相對逆深度 |
+| D16 | 2026-12-16 | 重排為**階段 1–6**（取代舊 Phase 5–7）：1 基礎建設 → 2 幾何基礎修正 → **3 可行性驗證 spike** → 4 位姿精修（視需要）→ 5 像素轉移 v2 → 6 pipeline 與評估。核心演算法在階段 3 有結論後才開發 | 前面的錯誤都是假設錯誤，先用真實資料驗證方法 |
+| D17 | 2026-12-16 | API key 不得出現在任何例外訊息、traceback 或 log：錯誤訊息只用狀態碼與 endpoint 名稱組成，包裝 `requests` 例外時用 `raise ... from None`，不使用 `str(exc)`；不記錄完整請求 URL | Static API 的 key 在 URL query；`raise_for_status()` 與連線錯誤的訊息都含完整 URL |
+| D18 | 2026-12-16 | reference 也要做障礙物分割；reference 上的障礙物像素不得轉移到 target | 舊設計只靠深度判斷遮擋，擋不住 reference 自己的車 |
+| D19 | 2026-12-16 | 幾何模型（平面誘導 homography vs 深度前向 warp）與深度模型選擇，由階段 3 的評估結果決定 | §10 |
+| D20 | 2026-12-16 | 位姿先用 metadata 推出（R 由 heading/pitch、t 由 GPS，`pose_from_metadata`，階段 2）；只有階段 3 顯示不夠準時才做 Essential Matrix 精修（階段 4） | 先用零成本、可解釋的來源 |
+| D21 | 2026-12-16 | 第三方依賴鎖版本：git 安裝的套件鎖 commit、`torch.hub` 指定 tag、PyPI 套件鎖版本 | 供應鏈風險；`torch.hub` 與 pickle 權重載入會執行遠端程式碼 |
+| D22 | 2026-12-16 | spike 程式放 `spike/`，`src/` 不得 import 它；影像與輸出放 `spike/outputs/`（gitignore，不進版控） | 與正式程式隔離；Street View 影像不進 repo |
 
 ---
 
@@ -72,15 +80,15 @@
 src/data_loader.py
     └── StreetViewFrame（所有模組的輸入單元）
             │
-            ├── projection.py     ← Phase 1，幾何基礎（Phase 6 修正約定）
+            ├── projection.py     ← Phase 1，幾何基礎（階段 2 修正約定）
             │
             ├── segmentation.py   ← Phase 2
-            ├── matching.py       ← Phase 2（Phase 6 加入平移位姿）
+            ├── matching.py       ← Phase 2（階段 4 視需要加入平移位姿）
             ├── depth.py          ← Phase 2
             │
-            └── pixel_transfer.py ← Phase 3（v1 純旋轉）／Phase 6（v2 前向 warp）
+            └── pixel_transfer.py ← Phase 3（v1 純旋轉）／階段 5（v2）
                     └── inpainting.py  ← Phase 4，處理殘餘空洞
-                            └── pipeline.py  ← Phase 7，端到端串接
+                            └── pipeline.py  ← 階段 6，端到端串接
 ```
 
 ### 資料流（D6 之後）
@@ -260,7 +268,7 @@ v 翻轉的原因：影像 v=0 在上方往下增加，lat 往上增加。
 
 ---
 
-## 8. 多位置幾何（Phase 6，D6–D8、D15）
+## 8. 多位置幾何（階段 2–5，D6–D8、D15、D18–D20）
 
 ### 8.1 為什麼純旋轉看不到車後
 
@@ -298,7 +306,7 @@ E     = [t_rel]× · R_rel                 對極約束 x_tᵀ E x_r = 0（x 為
 數值證據（合成 200 點、純 yaw 30°）：homography 重投影誤差 1e−4 px；
 Essential Matrix 奇異值 [0.707, 0.707, 0]，t 方向任意、解不唯一。
 
-### 8.4 前向 warp（D8、D15）— 細節待 Phase 6-3 推導
+### 8.4 前向 warp（D8、D15，暫定）— 是否採用待階段 3 決定
 
 對 ref 每個像素 p_r 與公制深度 Z_r（沿光軸的 z-depth）：
 
@@ -361,7 +369,7 @@ heading、pitch、fov 由請求參數決定（Static API 影像對齊真北）�
 
 舊建議以 heading 差選 reference，前提是純旋轉，已不適用。
 改以**前後相鄰位置的基線長度**選擇：暫定 5–15 m（太短視差不夠、太長場景變化與匹配品質下降），
-實際範圍在 Phase 7 以 coverage 實驗決定。
+實際範圍在階段 3（§10）以實驗決定。
 
 ### Disk Cache 策略
 
@@ -370,20 +378,75 @@ cache key 使用 `(lat, lng, heading, pitch, fov, size)` 的 MD5 hash，永遠�
 
 ---
 
+## 10. 階段 3 可行性驗證 spike（D16、D19）
+
+### 10.1 要回答的問題
+
+| # | 問題 | 判斷依據 |
+|---|---|---|
+| Q1 | 相鄰 pano 真的看得到車後背景嗎？距離多遠最好？ | 5 / 10 / 15 m 的 reference 各自的 coverage 與品質 |
+| Q2 | metadata 位姿（階段 2）夠準嗎？ | 特徵匹配點在 metadata 位姿下的點到極線距離（中位數） |
+| Q3 | 平面法還是深度法？ | 人工洞評估的 PSNR / SSIM 比較 |
+| Q4 | 多視角比單純 LaMa 好多少？ | 與 **LaMa-only baseline** 比較；贏不了 baseline 就要重新檢討方向 |
+
+### 10.2 資料
+
+- 5–10 個地點，由使用者挑選，涵蓋：直路路邊停車、雙向車道有行進中車輛、彎道或坡道各至少一個。
+- 每個地點兩種朝向：沿街方向、垂直街道（面向店面，路邊停車最常擋住的視角）。
+- reference：沿街前後 ±5、±10、±15 m（`fetch_neighbor_frames`）。
+- 抓資料由使用者在本機執行（需要 API key，Claude 不持有 key）；影像存在 `spike/outputs/`，不進版控（D22）。
+
+### 10.3 兩種幾何模型
+
+**(a) 平面誘導 homography**（不需要深度）
+
+ref 相機座標中，平面上的點滿足 nᵀX_r = d（n 為單位法向量，d 為光心到平面距離）：
+
+```
+X_t = R·X_r + t = (R + t·nᵀ/d)·X_r
+H   = K · (R + t·nᵀ / d) · K⁻¹          （ref 像素 → target 像素）
+```
+
+- 路面：世界座標路面為 Y = −h（h 為相機高度，暫定 2.5 m，spike 時用匹配點校正）。
+  `n = −R_rᵀ · (0, 1, 0)`，`d = h`。
+  數值驗證（2026-12-16）：兩相機相距 8 m、俯角 10°，200 個路面點，最大誤差 3e−13 px ✓
+- 建築立面：法向量取垂直街道的水平方向，d 未知 → 在 3–30 m 範圍做 plane sweep，取光度一致性最好者。
+- 每個 hole 像素選「路面」或「立面」：以 target 影像中該像素在地平線上下判斷（暫定，spike 時評估）。
+
+**(b) 深度前向 warp**：§8.4。深度模型候選於 spike 開始時評估（ZoeDepth 為 2023 年模型，比較較新的公制深度模型），以人工洞評估結果選擇。
+
+兩者都要做 reference 障礙物排除（D18）。
+
+### 10.4 人工洞評估（之後也是階段 6 的 benchmark）
+
+1. 在 target 沒有車的區域，貼上另一張影像中的真實車輛 mask 形狀當作洞（只挖洞，不貼車）。
+2. 修補後只在洞內與洞外 8 px 環帶計算 PSNR / SSIM，對照原始影像。
+3. 同一組洞比較：LaMa-only、平面法 + LaMa、深度法 + LaMa。
+4. 真實車輛的地點另做目視比較（沒有標準答案）。
+
+### 10.5 通過條件（暫定，spike 開始前可再調）
+
+- Q2：metadata 位姿的點到極線距離中位數 < 3 px → 不做階段 4。
+- Q4：至少一種多視角方法在 ≥ 70% 地點的洞內 PSNR 比 LaMa-only 高 ≥ 2 dB → 繼續階段 5，採用較好的模型。
+- 都不通過 → 回報結果，與使用者重新討論方向。
+
+### 10.6 產出
+
+`spike/REPORT.md`：每個問題的結論與數據、選定的幾何模型與 reference 距離、建議的階段 4 / 5 範圍。數據與圖只引用本機路徑，不 commit 影像。
+
+---
+
 ## 實作進度
 
-| Phase | 模組 | 狀態 | 說明 |
+| 階段 | 內容 | 狀態 | 負責 |
 |---|---|---|---|
-| 0 | 目錄結構 | ✅ done | |
-| 1 | projection.py | ⚠ done，約定待修 | sanity check 未測方向（§3） |
-| 2 | segmentation.py | ✅ done | |
-| 2 | matching.py | ✅ done（純旋轉假設） | Phase 6 加平移位姿 |
-| 2 | depth.py | ✅ done | |
-| 3 | pixel_transfer.py | ✅ done（v1 純旋轉） | Phase 6 加 v2 |
-| 4 | inpainting.py | ✅ done，mask 處理待修 | P5-3 依 D12 修正 |
-| 5 | 測試 / lint / data_loader | 🚧 進行中（Codex） | `handoff/2026-11-03_p5_infra.md` |
-| 6 | 多位置幾何 | 📝 規格中（Claude） | projection 修正 → 位姿 → pixel_transfer v2 |
-| 7 | pipeline.py + 評估 | ⏳ | |
+| — | 舊 Phase 0–4（projection、segmentation、matching、depth、pixel_transfer v1、inpainting） | ✅ 已實作，部分假設錯誤（見各節） | — |
+| 1 | 基礎建設：P5-1 測試與 lint、P5-2 data_loader、P5-3 inpainting 修正、P5-4 測試與鎖版本 | 🚧 P5-1 已完成（PR #2 待合併） | Codex |
+| 2 | 幾何基礎修正：projection 約定、ENU、`pose_from_metadata` | 📝 規格中 | Claude |
+| 3 | 可行性驗證 spike（§10） | ⏳ 需要階段 1 的 P5-2 與階段 2 | Claude 主導、使用者判斷 |
+| 4 | 位姿精修（Essential Matrix + GPS 尺度） | ⏳ 視階段 3 結果 | Claude |
+| 5 | 像素轉移 v2（依 D19 選定的模型）、reference 障礙物排除 | ⏳ | Claude 核心、Codex 測試 |
+| 6 | pipeline、CLI、批次、benchmark | ⏳ | Codex 為主 |
 
 ### Phase 1 sanity check 結果（舊；未涵蓋方向約定）
 
@@ -398,5 +461,7 @@ cache key 使用 `(lat, lng, heading, pitch, fov, size)` 的 MD5 hash，永遠�
 
 ## 下一步
 
-- Codex：Phase 5（`p5-infra`）
-- Claude：Phase 6-1 projection 約定修正（含方向類測試案例）→ 6-2 位姿（R、t、GPS 尺度）→ 6-3 pixel_transfer v2
+- 使用者：合併 PR #2（P5-1）與本次文件 PR。
+- Codex：`p5-infra` 先 `git merge origin/main`，再做 P5-2 → P5-3 → P5-4。
+- Claude（與 P5-2 平行）：階段 2 規格與程式（MILESTONE §3、§8.2、`pose_from_metadata`）。
+- P5-2 與階段 2 都完成後：使用者挑選地點、在本機抓資料 → 階段 3 spike。
