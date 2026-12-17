@@ -12,7 +12,7 @@
 
 ## 專案目標
 
-從 Google Street View 的**連續街景**（沿街道前後相鄰、相機位置不同的 pano）中，
+從沿街連續拍攝的**街景影像**（Mapillary 開放授權影像與自拍照片，D23；沿街道前後相鄰、相機位置不同）中，
 移除目標影像（target frame）的障礙物（車輛），
 並以相鄰位置看到的背景資訊填補空洞，殘餘空洞再以 AI inpainting 補全。
 
@@ -26,11 +26,11 @@
 
 | # | 日期 | 決策 | 理由 / 參照 |
 |---|---|---|---|
-| D1 | 2026-04 | Cache key = `(lat, lng, heading, pitch, fov, size)` 的 MD5，不用 `pano_id` | `pano_id` 會隨影像更新改變 |
-| D2 | 2026-11-03 | 測試不得打真的 Google API，全部 mock | API 付費 |
+| D1 | 2026-04 | ~~Cache key = `(lat, lng, heading, pitch, fov, size)` 的 MD5~~ **2026-12-17 由 D23 取代**：Mapillary 以 image id＋尺寸為 key | Google 專屬設計，資料來源已更換 |
+| D2 | 2026-11-03 | 測試不得打真的外部 API，全部 mock（2026-12-17 起適用於 Mapillary） | 費用、配額與帳號安全 |
 | D3 | 2026-11-03 | 核心模組（projection / matching / pixel_transfer / depth 的 scale_align 與遮擋）由 Claude 負責；Codex 只加測試，失敗標 xfail | 分工 |
 | D4 | 2026-04 | 對外角度單位為度；影像 BGR uint8 (H, W, 3)；遮罩 uint8 0/255 | OpenCV 慣例 |
-| D5 | 2026-04 | Static API 影像最大邊 640；FOV ∈ (0, 120] | API 限制 |
+| D5 | 2026-04 | ~~Static API 影像最大邊 640；FOV ∈ (0, 120]~~ **2026-12-17 廢止**（D23）；`build_camera_matrix` 的 FOV 範圍照舊 | 不再使用 Google Static API |
 | D6 | 2026-11-03 | reference 來自街道前後相鄰的 pano（有平移 t）；同 pano 不同 heading 不再當主要 reference | §8.1 |
 | D7 | 2026-11-03 | **（暫定，D20 取代優先順序）** 位姿：Essential Matrix 求 R 與 t 方向；t 尺度用相鄰 pano 的 GPS 距離；ZoeDepth 微調尺度放 future_work | §8.3 |
 | D8 | 2026-11-03 | **（暫定，待階段 3，D19）** pixel transfer v2：ref → target 前向 warp，使用 ref 的公制深度 + z-buffer | §8.4 |
@@ -48,6 +48,10 @@
 | D20 | 2026-12-16 | 位姿先用 metadata 推出（R 由 heading/pitch、t 由 GPS，`pose_from_metadata`，階段 2）；只有階段 3 顯示不夠準時才做 Essential Matrix 精修（階段 4） | 先用零成本、可解釋的來源 |
 | D21 | 2026-12-16 | 第三方依賴鎖版本：git 安裝的套件鎖 commit、`torch.hub` 指定 tag、PyPI 套件鎖版本 | 供應鏈風險；`torch.hub` 與 pickle 權重載入會執行遠端程式碼 |
 | D22 | 2026-12-16 | spike 程式放 `spike/`，`src/` 不得 import 它；影像與輸出放 `spike/outputs/`（gitignore，不進版控） | 與正式程式隔離；Street View 影像不進 repo |
+| D23 | 2026-12-17 | **資料來源改為混合式：Mapillary（CC BY-SA 4.0）＋自拍照片；不使用 Google 街景**。取代 D1、D5；future_work F11 結案 | Google 品牌規範禁止街景截圖、用於簡報與修改影像；Maps Platform 條款只允許快取 `pano_ID`，影像不能保存，且沒有研究豁免（§11） |
+| D24 | 2026-12-17 | Mapillary token 只放 `Authorization: OAuth <token>` header、只送往 `graph.mapillary.com`，永不放進 URL；下載影像的 CDN 網址不帶 token。D17 的清理規則照舊 | token 不進 URL，就不會出現在例外訊息與 log |
+| D25 | 2026-12-17 | 授權義務：每張影像帶 `attribution`；所有輸出保留來源標示；由 Mapillary 影像產生的衍生影像依 CC BY-SA 4.0 以相同授權釋出；自拍照片公開前模糊人臉與車牌（F12）。商業化前重新評估 SA 條款 | CC BY-SA 的署名與相同方式分享 |
+| D26 | 2026-12-17 | 位姿來源依資料而定：Mapillary 用 SfM 計算的 `computed_compass_angle`、`computed_geometry`、`computed_rotation`，轉成本專案約定（Claude，階段 2b）；自拍照片用特徵點估計（homography / Essential Matrix），手機 GPS 只作參考。修訂 D20 | 手機 GPS 誤差數公尺，與 5 m 拍攝間距同等級；原型已驗證特徵點法可行（§11.3） |
 
 ---
 
@@ -144,7 +148,7 @@ K⁻¹ 得到的 ray 就在這個座標系裡；v 增加 = y 增加 = 往下。
 
 水平面是 XZ 平面，垂直軸是 Y。右手系檢查：X × Y = E × Up = South = +Z ✓
 
-Street View 約定：heading 0 = North、90 = East（順時針）；pitch 正 = 往上。
+heading 約定：0 = North、90 = East（順時針），與 Mapillary 的 compass angle 相同；pitch 正 = 往上。
 
 ---
 
@@ -203,7 +207,7 @@ d_world = R_cam2 · d_cam2     （camera-2 → 世界）
 ```
 
 這個推導與 §3 的修正無關（只要 R_cam 正確即可）。
-Street View Static API 的影像已對齊真北，所以即使兩個 pano 位置不同，
+只要每張影像的 heading / pitch 都以真北與水平為基準（Mapillary 的 SfM 計算值即是），即使兩張影像位置不同，
 **R 仍可直接從 heading / pitch 解析算出**，作為 `matching.py` 估計值的驗證基準（偏差 > 2° 警告）。
 
 ---
@@ -225,9 +229,9 @@ perspective 像素 (u, v)
   → cv2.remap 從全景圖取色，填回 (u, v)
 ```
 
-注意：Static API 直接回傳 perspective 影像，本專案主要流程**不經過** equirect。
-若之後改用全景 tiles，Google 全景圖的水平中心是該 pano 的拍攝方向（不是北），
-需要再加 `center_heading` 偏移（future_work）。
+Mapillary 有不少 360° 全景（`camera_type = spherical`），這條路徑因此重新用得到：
+全景可以切出任意 heading 的透視圖，讓 reference 直接朝向車後那一點（§10.2）。
+全景的水平中心通常是拍攝方向而不是北，需要依 `computed_compass_angle` 或 `computed_rotation` 加偏移（future_work F4，階段 2b 處理）。
 
 ---
 
@@ -286,7 +290,7 @@ v 翻轉的原因：影像 v=0 在上方往下增加，lat 往上增加。
 世界座標：C = ( ΔE,  0,  −ΔN )      ← +Z = South，所以 N 取負
 ```
 
-高度差假設為 0（Street View 相機高度大致固定，metadata 沒有高度）。
+高度差假設為 0（同一條拍攝序列的相機高度大致固定；Mapillary 的 `computed_altitude` 可作參考，自拍照片約為手持高度）。
 10–20 m 尺度下平面近似誤差遠小於 GPS 誤差（約 1–3 m）。
 
 ### 8.3 相對位姿（D7）
@@ -362,7 +366,8 @@ p_t = K · X_t / X_t.z            （X_t.z ≤ 0 → 丟棄：在 target 相機�
 
 ### 相機參數來源
 
-heading、pitch、fov 由請求參數決定（Static API 影像對齊真北），位置由 metadata 的 snapped lat/lng 提供。
+依 D26：Mapillary 影像的方向與位置來自其 SfM 計算欄位，內參由 `camera_parameters` 推得（暫定 `f = focal · max(W, H)`，階段 3 驗證）；
+自拍照片沒有可靠位姿，用特徵點估計，EXIF 的 35 mm 等效焦距只用來建立 K。
 解析 R 與 GPS 推出的 t 是 `matching.py` 估計值的驗證基準與備援。
 
 ### Reference 選擇（取代舊「heading delta 20°–45°」）
@@ -373,8 +378,8 @@ heading、pitch、fov 由請求參數決定（Static API 影像對齊真北）�
 
 ### Disk Cache 策略
 
-cache key 使用 `(lat, lng, heading, pitch, fov, size)` 的 MD5 hash，永遠不以 `pano_id` 為主鍵（D1）。
-影像請求用 metadata 回傳的 `pano` 參數，確保影像與 metadata 一致。
+Mapillary 影像以 image id＋尺寸為 key，存成 `.streetview_cache/mapillary/<id>_<size>.jpg`＋`.json`（metadata 與來源標示）。
+CC BY-SA 允許保存，沒有保存期限。本機照片不快取，以檔案內容的 SHA-256 當 id。（取代 D1）
 
 ---
 
@@ -391,10 +396,9 @@ cache key 使用 `(lat, lng, heading, pitch, fov, size)` 的 MD5 hash，永遠�
 
 ### 10.2 資料
 
-- 5–10 個地點，由使用者挑選，涵蓋：直路路邊停車、雙向車道有行進中車輛、彎道或坡道各至少一個。
-- 每個地點兩種朝向：沿街方向、垂直街道（面向店面，路邊停車最常擋住的視角）。
-- reference：沿街前後 ±5、±10、±15 m（`fetch_neighbor_frames`）。
-- 抓資料由使用者在本機執行（需要 API key，Claude 不持有 key）；影像存在 `spike/outputs/`，不進版控（D22）。
+- **Mapillary**：5–10 個地點，由使用者在 Mapillary 網站挑選有連續序列的路段，涵蓋直路路邊停車、雙向車道有行進中車輛、彎道或坡道各至少一個；同一序列前後 ±5、±10、±15 m 的影像當 reference（`fetch_neighbor_frames`）。全景序列優先：可以切出朝向車後那一點的透視圖。
+- **自拍照片**：同樣的拍法（目標正對車子，前後 5、10 m 轉向車子），保留原始檔的 EXIF。2026-12-17 已有一組 5 張（原型結果見 §11.3）。
+- 抓資料由使用者在本機執行（需要 Mapillary token，Claude 不持有 token）；影像存在 `spike/outputs/`，不進版控（D22），對外展示依 D25 標示來源。
 
 ### 10.3 兩種幾何模型
 
@@ -433,6 +437,31 @@ H   = K · (R + t·nᵀ / d) · K⁻¹          （ref 像素 → target 像素�
 ### 10.6 產出
 
 `spike/REPORT.md`：每個問題的結論與數據、選定的幾何模型與 reference 距離、建議的階段 4 / 5 範圍。數據與圖只引用本機路徑，不 commit 影像。
+
+---
+
+## 11. 資料來源與授權（D23–D26）
+
+### 11.1 為什麼不用 Google 街景
+
+- Google 地圖品牌使用規範：街景影像不得截圖、不得用於印刷，商業文件（含簡報）的許可只涵蓋 Google 地圖與 Google 地球，且不得大幅改變街景的樣貌。去車本身就是修改。
+- Google Maps Platform 服務條款 3.2.3：禁止未經許可的快取與資料擷取；Street View Static API 可快取的只有 `pano_ID`，影像本身不在許可範圍。
+- 兩份文件都沒有研究或非商業豁免。學界常見做法是只公開 pano ID、示範圖少量並標註來源，風險主要是違約而非侵權，但仍不適合本專案「保存、修改、展示」的需求。
+
+### 11.2 Mapillary
+
+- 影像授權 CC BY-SA 4.0：可保存、修改、商業使用，條件是署名與衍生影像以相同授權釋出（D25）。
+- Graph API v4：`graph.mapillary.com`，token 以 `Authorization: OAuth <token>` 傳遞（D24）。
+- 可用欄位：`computed_geometry`、`computed_compass_angle`、`computed_rotation`（SfM 結果）、`camera_type`（perspective / fisheye / spherical）、`camera_parameters`（`[focal, k1, k2]`）、`sequence`、`thumb_*_url` 等。
+- 待驗證（階段 3）：`camera_parameters` 的 focal 正規化方式、`computed_rotation` 的座標約定、台灣路段的覆蓋率與序列間距。
+
+### 11.3 自拍照片原型（2026-12-17）
+
+- 同一台休旅車，0 m 正側面為 target，前後 5、10 m 轉向車子各一張（距離以步伐估計）。
+- 流程：GrabCut 遮罩（凸包＋外擴）→ SIFT（排除車子、只取牆面高度帶）→ RANSAC homography（±10 m 先對 ±5 m 再串接）→ 由近到遠搬像素（排除 reference 自己的車、限制局部變形、只在地面線以上）。
+- 結果：洞的 42% 用真實像素補回，只算地面線以上為 64%。車子幾乎貼牆停，中間那段任何角度都看不到 → 需要 inpainting。
+- 觀察：入口的斜面牆不在圍牆平面上，搬過來會變形 → 支持多平面或深度法（D19）。
+- 照片 EXIF 在上傳流程中被移除；正式實驗要保留原始檔。
 
 ---
 
