@@ -1,9 +1,10 @@
 # streetview_inpaint — Implementation Plan
 
-Removes obstacles (vehicles) from Google Street View images by using
-background visible from **neighbouring panoramas along the street**
+Removes obstacles (vehicles) from street-level images by using
+background visible from **neighbouring capture points along the street**
 (different camera positions), with AI inpainting as a fallback for
-residual holes.
+residual holes. Data: Mapillary (CC BY-SA 4.0) and own photos (D23);
+Google Street View is not used.
 
 > Source of truth for maths and decisions: `MILESTONE.md` (decision log D1–D22).
 > This file tracks stages, interfaces and status. Revised 2026-12-16: the roadmap is
@@ -14,7 +15,7 @@ residual holes.
 ## Pipeline overview
 
 ```
-src/data_loader.py      — fetch frames + metadata from Street View API, disk cache
+src/data_loader.py      — Mapillary images + metadata (cached), local photos
 src/projection.py       — K matrix, camera rotation, equirect ↔ perspective, lat/lng → ENU
 src/segmentation.py     — YOLOv8-seg obstacle masks
 src/matching.py         — SuperPoint + LightGlue → relative pose (R, t̂)
@@ -27,9 +28,9 @@ src/pipeline.py         — end-to-end orchestration + evaluation metrics
 Data flow (after D6):
 
 ```
-StreetViewClient
-    ├── fetch_frame(lat, lng, heading)                 → target
-    └── fetch_neighbor_frames(lat, lng, heading, ±d)   → references (different positions)
+MapillaryClient                                       LocalPhotoSource
+    ├── fetch_frame(image_id)              → target        load_folder(dir) → frames
+    └── fetch_neighbor_frames(image_id)    → references (same sequence, different positions)
 
 target ──► segmentation.py → SegmentationResult (hole mask)
        ──► depth.py        → target depth (background depth for occlusion test)
@@ -88,11 +89,12 @@ World: +X East, +Y Up, +Z South. Camera: x right, y down, z forward.
 
 `rotation_matrix_between_views(h1, p1, h2, p2) → R = R2ᵀ · R1`
 Formula is correct; result becomes correct once `R_cam` is fixed. Still valid across
-different positions because Static API imagery is north-aligned.
+different positions when each frame's heading / pitch is referenced to true north and the horizon
+(Mapillary's SfM-computed values are; own photos need feature-based pose, D26).
 
 `equirect_to_perspective(...)`, `perspective_to_equirect_coords(...)`
-Longitude must become `atan2(X, −Z)` (D10). Not on the main path (Static API returns
-perspective crops). The old note "used by pixel_transfer to look up the reference
+Longitude must become `atan2(X, −Z)` (D10). Back on the main path: many Mapillary images are
+spherical panoramas, which can be cut into a perspective view aimed at any heading (F4). The old note "used by pixel_transfer to look up the reference
 panorama" is wrong: references are perspective frames.
 
 **Sanity checks**: the existing four pass but none tests direction. Direction cases are
@@ -220,7 +222,8 @@ method is now validated on real data (Stage 3) before the core algorithm is buil
 ### Stage 1 — Infrastructure (Codex) — `handoff/2026-11-03_p5_infra.md`
 
 - P5-1 pytest + ruff, `.gitignore`, `.env.example` — **done, PR #2**
-- P5-2 `data_loader.py`, incl. API-key redaction in errors / logs (D17)
+- P5-2 `data_loader.py`: Mapillary client + local photos (D23), token only in the auth header (D24),
+  redaction in errors / logs (D17), attribution on every frame (D25)
 - P5-3 `inpainting.py` mask fixes (D12)
 - P5-4 reduced: tests only for modules that stay (segmentation, depth `scale_align`),
   dependency pinning (D21), README status
@@ -234,14 +237,17 @@ method is now validated on real data (Stage 3) before the core algorithm is buil
 
 ### Stage 3 — Feasibility spike (Claude leads, user decides) — MILESTONE §10
 
-- 5–10 user-chosen locations, two orientations each, refs at ±5 / ±10 / ±15 m.
+- Prerequisite (Claude, "Stage 2b"): convert Mapillary `computed_rotation` / `computed_compass_angle`
+  into this project's `R_cam`, verify the `camera_parameters` focal convention, cut panoramas into
+  perspective views (F4); feature-based pose for own photos (D26).
+- 5–10 user-chosen Mapillary locations plus own photo sets, refs at ±5 / ±10 / ±15 m.
 - Compare: LaMa-only baseline vs plane-induced homography (road + facade) vs depth
   forward warp; all with ref obstacle exclusion (D18).
 - Synthetic-hole evaluation (PSNR / SSIM inside hole + 8 px ring).
 - Check metadata pose accuracy (median point-to-epipolar-line distance).
 - Output: `spike/REPORT.md` with go / no-go, chosen geometry model, baseline range.
 - Code in `spike/`, never imported by `src/`; images in `spike/outputs/` (ignored) (D22).
-- Data is fetched by the user locally (API key stays with the user).
+- Data is fetched by the user locally (the Mapillary token stays with the user).
 
 ### Stage 4 — Pose refinement (Claude) — only if Stage 3 requires it
 
@@ -303,6 +309,6 @@ final  = inpaint_residual(merged.output, merged.residual_mask)
 - **Secrets** (D17): the API key never appears in exceptions, tracebacks or logs.
 - **Dependencies** (D21): pinned versions / commits / hub tags.
 - **Reference selection**: by baseline distance (provisional 5–15 m), not heading delta.
-- **Cache** (D1): key on request parameters, never `pano_id`; image request uses the
-  metadata `pano` id so image and metadata match.
+- **Data source** (D23–D26): Mapillary (CC BY-SA 4.0) + own photos; cache by Mapillary image id;
+  token only in the auth header; attribution kept with every image and output.
 - **Inpainting** (D12): hard mask to LaMa, soft blend on our side.

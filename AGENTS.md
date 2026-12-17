@@ -7,7 +7,7 @@
 
 ## 1. 專案簡介與文件位置
 
-從 Google Street View 影像移除障礙物（車輛）：分割出車輛 → 從其他影像取得被遮擋的背景 → 把像素轉回目標影像 → 殘餘空洞用 LaMa inpainting 補。
+從街景影像（Mapillary 開放授權影像與自拍照片）移除障礙物（車輛）：分割出車輛 → 從其他影像取得被遮擋的背景 → 把像素轉回目標影像 → 殘餘空洞用 LaMa inpainting 補。
 
 | 文件 | 內容 | 誰可以改 |
 |---|---|---|
@@ -75,7 +75,7 @@ main               正式（開發項目驗收完才由使用者合併）
   3. `git checkout <開發項目分支> && git pull`，再開小項目分支。
   4. prompt 若要求「先把 main 合併進開發項目分支」（Claude 中途改了規格時），用 `git merge origin/main`（不要 rebase）。
 - PR 標題：`[p5-infra-1] 測試與 lint 基礎建設`；PR 說明 = 依 §12 格式的完整回報。
-- 為什麼不能碰 `main`：`main` 代表已驗收的版本；`.env` 裡的 Google Maps API key 是付費的，任何會打 API 的程式或測試跑在 CI / 正式設定上都會扣費。
+- 為什麼不能碰 `main`：`main` 代表已驗收的版本；`.env` 裡的 Mapillary token 屬於使用者個人帳號，外洩或被濫用會被停權，任何會打 API 的程式或測試都不能跑在 CI / 正式設定上。
 
 ## 5. 決策規則
 
@@ -137,12 +137,14 @@ main               正式（開發項目驗收完才由使用者合併）
 
 ## 8. 後端／資料規則
 
-- **Google Street View API**：
-  - key 只從環境變數 `GOOGLE_MAPS_API_KEY` 讀（`python-dotenv`），缺少時 `raise RuntimeError`，訊息不得包含 key。
-  - **D17**：key 在 URL query，所以例外訊息、traceback、log 都不得出現請求 URL。不呼叫 `raise_for_status()`；錯誤訊息只用 endpoint 名稱、狀態碼、例外類別名稱組成；包裝 `requests` 例外一律 `raise ... from None`；不用 `str(exc)` / `repr(exc)` / `response.url`；不對 urllib3 開 DEBUG。
-  - 先打 metadata endpoint（免費）確認 `status == "OK"` 再打影像 endpoint（付費）。
-  - **測試一律 mock HTTP**（`unittest.mock` 或 `responses`），不得打真的 API。真 API 的整合測試標 `@pytest.mark.network`，預設不跑。
-- **Disk cache**：key = `(lat, lng, heading, pitch, fov, size)` 的 MD5，**永遠不以 `pano_id` 當主鍵**；cache 目錄預設 `.streetview_cache/`，要在 `.gitignore`。
+- **資料來源（D23）**：Mapillary（CC BY-SA 4.0）與本機照片。**不使用 Google 街景**：程式、測試、文件都不得新增 Google Maps API 的呼叫。
+- **Mapillary API（D24）**：
+  - token 只從環境變數 `MAPILLARY_ACCESS_TOKEN` 讀（`python-dotenv`），缺少時 `raise RuntimeError`，訊息不得包含 token。
+  - token 只放 `Authorization: OAuth <token>` header，只送給 `graph.mapillary.com`；**永遠不放進 URL**；下載影像的 CDN 網址不帶 token。
+  - **D17**：例外訊息、traceback、log 都不得出現 token 或完整請求 URL。不呼叫 `raise_for_status()`；錯誤訊息只用 endpoint 名稱、狀態碼、例外類別名稱組成；包裝 `requests` 例外一律 `raise ... from None`；不用 `str(exc)` / `repr(exc)` / `response.url`；不對 urllib3 開 DEBUG。
+  - **測試一律 mock HTTP**（`responses`），不得打真的 API。真 API 的整合測試標 `@pytest.mark.network`，預設不跑。
+- **授權標示（D25）**：每張影像都帶 `attribution`；任何輸出（影像、報告、README 範例）都保留來源標示。
+- **Disk cache**：Mapillary 影像以 image id 與尺寸為 key（`.streetview_cache/mapillary/<id>_<size>.jpg`＋`.json`）；目錄要在 `.gitignore`。本機照片不快取。
 - **模型權重**（`.pt`、LaMa checkpoint）不 commit；路徑由參數或環境變數給。
 - **依賴鎖版本（D21）**：PyPI 套件用 `==`；git 安裝的套件鎖完整 commit hash；`torch.hub.load` 指定 `repo:tag`。新增依賴同樣要鎖，且列在回報。
 - **測試**：放 `tests/test_<module>.py`；需要 GPU 或模型權重的測試標 `@pytest.mark.model`，預設不跑。新測試一定要能被 `pytest` 預設指令收集到。
